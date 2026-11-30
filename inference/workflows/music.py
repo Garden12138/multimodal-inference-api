@@ -1,0 +1,170 @@
+"""Music3 workflow preparation. Only five caller fields are replaced."""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+
+# The verified example file contains max_duration 60. That value is not a whitelist.
+BASELINE = {
+    "unet": "minimax_music3_dit_int8_convrot.safetensors",
+    "clip": "minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+    "vae": "minimax_music3_dav.safetensors",
+    "cfg_scale": 1.7,
+    "top_k": 50,
+    "steps": 30,
+    "cfg": 1.7,
+    "sampler_name": "euler",
+    "scheduler": "simple",
+    "denoise": 1,
+    "tile_size": 1536,
+    "overlap": 64,
+    "format": "mp3",
+    "quality": "V0",
+    "batch_size": 1,
+}
+
+EXPECTED_NODES = {
+    "35": "SaveAudioAdvanced",
+    "37:3": "CLIPLoader",
+    "37:6": "UNETLoader",
+    "37:7": "VAELoader",
+    "37:9": "KSampler",
+    "37:10": "ConditioningZeroOut",
+    "37:12": "VAEDecodeAudio",
+    "37:13": "MiniMaxMusic3TextEncode",
+    "37:15": "EmptyMiniMaxMusic3LatentAudio",
+    "37:38": "SeedNode",
+    "37:42": "VAEDecodeAudioTiled",
+    "37:43": "ComfySwitchNode",
+}
+
+MUTABLE_FIELDS = (
+    ("37:13", "caption"),
+    ("37:13", "lyrics"),
+    ("37:13", "max_duration"),
+    ("37:38", "seed"),
+    ("35", "filename_prefix"),
+)
+
+
+def _link(value, node_id: str, index: int) -> bool:
+    return value == [node_id, index]
+
+
+def _number(value, expected: float) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return float(value) == float(expected)
+
+
+def validate_music_workflow(data) -> None:
+    if not isinstance(data, dict) or set(data) != set(EXPECTED_NODES):
+        raise ValueError("音乐工作流节点与已验证基线不一致")
+    for node_id, class_type in EXPECTED_NODES.items():
+        node = data.get(node_id)
+        if not isinstance(node, dict) or node.get("class_type") != class_type or not isinstance(node.get("inputs"), dict):
+            raise ValueError("音乐工作流节点与已验证基线不一致")
+
+    text = data["37:13"]["inputs"]
+    seed = data["37:38"]["inputs"]
+    sampler = data["37:9"]["inputs"]
+    tiled = data["37:42"]["inputs"]
+    switch = data["37:43"]["inputs"]
+    save = data["35"]["inputs"]
+    latent = data["37:15"]["inputs"]
+
+    if data["37:6"]["inputs"].get("unet_name") != BASELINE["unet"]:
+        raise ValueError("音乐工作流 DiT 与已验证基线不一致")
+    if data["37:3"]["inputs"].get("clip_name") != BASELINE["clip"]:
+        raise ValueError("音乐工作流文本编码器与已验证基线不一致")
+    if data["37:7"]["inputs"].get("vae_name") != BASELINE["vae"]:
+        raise ValueError("音乐工作流 VAE 与已验证基线不一致")
+    if not _link(text.get("clip"), "37:3", 0) or not _link(text.get("seed"), "37:38", 0):
+        raise ValueError("音乐工作流文本编码连线与已验证基线不一致")
+    if not _number(text.get("cfg_scale"), BASELINE["cfg_scale"]) or text.get("top_k") != BASELINE["top_k"]:
+        raise ValueError("音乐工作流文本编码参数与已验证基线不一致")
+    if not isinstance(text.get("caption"), str) or not isinstance(text.get("lyrics"), str):
+        raise ValueError("音乐工作流 caption 或 lyrics 无效")
+    duration = text.get("max_duration")
+    if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
+        raise ValueError("音乐工作流 max_duration 无效")
+    seed_value = seed.get("seed")
+    if isinstance(seed_value, bool) or not isinstance(seed_value, int) or seed_value < 0:
+        raise ValueError("音乐工作流 seed 无效")
+    if (
+        not _link(sampler.get("seed"), "37:38", 0)
+        or not _link(sampler.get("model"), "37:6", 0)
+        or not _link(sampler.get("positive"), "37:13", 0)
+        or not _link(sampler.get("negative"), "37:10", 0)
+        or not _link(sampler.get("latent_image"), "37:15", 0)
+    ):
+        raise ValueError("音乐工作流采样器连线与已验证基线不一致")
+    if sampler.get("steps") != BASELINE["steps"] or not _number(sampler.get("cfg"), BASELINE["cfg"]):
+        raise ValueError("音乐工作流采样步数或 CFG 与已验证基线不一致")
+    if (
+        sampler.get("sampler_name") != BASELINE["sampler_name"]
+        or sampler.get("scheduler") != BASELINE["scheduler"]
+        or not _number(sampler.get("denoise"), BASELINE["denoise"])
+    ):
+        raise ValueError("音乐工作流采样器与已验证基线不一致")
+    if (
+        tiled.get("tile_size") != BASELINE["tile_size"]
+        or tiled.get("overlap") != BASELINE["overlap"]
+        or not _link(tiled.get("samples"), "37:9", 0)
+        or not _link(tiled.get("vae"), "37:7", 0)
+    ):
+        raise ValueError("音乐工作流分块解码参数与已验证基线不一致")
+    if (
+        switch.get("switch") is not True
+        or not _link(switch.get("on_true"), "37:42", 0)
+        or not _link(switch.get("on_false"), "37:12", 0)
+    ):
+        raise ValueError("音乐工作流解码开关与已验证基线不一致")
+    if not _link(latent.get("seconds"), "37:13", 1) or latent.get("batch_size") != BASELINE["batch_size"]:
+        raise ValueError("音乐工作流时长连线与已验证基线不一致")
+    if (
+        not _link(save.get("audio"), "37:43", 0)
+        or save.get("format") != BASELINE["format"]
+        or save.get("format.quality") != BASELINE["quality"]
+        or not isinstance(save.get("filename_prefix"), str)
+    ):
+        raise ValueError("音乐工作流输出格式与已验证基线不一致")
+
+
+def load_music_workflow(path: Path) -> dict:
+    if not path.is_file():
+        raise FileNotFoundError(str(path))
+    data = json.loads(path.read_bytes())
+    validate_music_workflow(data)
+    return data
+
+
+def prepare_music_workflow(
+    path: Path,
+    caption: str,
+    lyrics: str,
+    max_duration: int,
+    seed: int,
+    task_id: str,
+) -> dict:
+    if not isinstance(task_id, str) or not re.fullmatch(r"[0-9a-f]{32}", task_id):
+        raise ValueError("任务编号无效")
+    if not isinstance(caption, str) or not caption.strip():
+        raise ValueError("caption 无效")
+    if not isinstance(lyrics, str):
+        raise ValueError("lyrics 无效")
+    if isinstance(max_duration, bool) or not isinstance(max_duration, int) or max_duration <= 0:
+        raise ValueError("max_duration 必须是正整数")
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed 必须是非负整数")
+    workflow = copy.deepcopy(load_music_workflow(path))
+    workflow["37:13"]["inputs"]["caption"] = caption
+    workflow["37:13"]["inputs"]["lyrics"] = lyrics
+    workflow["37:13"]["inputs"]["max_duration"] = max_duration
+    workflow["37:38"]["inputs"]["seed"] = seed
+    workflow["35"]["inputs"]["filename_prefix"] = f"audio/inference_{task_id}"
+    validate_music_workflow(workflow)
+    return workflow

@@ -1,0 +1,10 @@
+{
+  "package": "multimodal-inference-api-music3-cursor-kit",
+  "version": "1.0.0",
+  "created_date": "2026-11-30",
+  "repository": "Garden12138/multimodal-inference-api",
+  "scope": "local implementation only; no push/deployment/real GPU acceptance",
+  "workflow_file": "reference/minimax_music3_t2m_api.json",
+  "workflow_sha256": "898a1375bd11481ecb5f8a587946a43819646ccb11a9aa1a5f4ba64159b55980",
+  "workflow_bytes": 6062
+}

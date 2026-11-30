@@ -10,6 +10,7 @@ V1 正式端口是 **8090**。8089 留给现有旧服务，不迁移。`load_set
 | 旧 API | 8089，保持不变 |
 | 图片 ComfyUI | `127.0.0.1:8190` |
 | 视频 ComfyUI | `127.0.0.1:8189` |
+| Music3 ComfyUI | 计划为 Andy `192.168.10.35:8191`。104 的 `.env` 还没有这项 |
 
 `scripts/install.sh` 在检出目录创建 `.venv`，systemd 模板也调用这个解释器。操作人员于 2026-11-13 回报：104 实际使用 Conda 环境 `multimodal-inference-api`、Python 3.11.18，运行 Commit 为 `6e021ac9b35169198fd2bd03261f7c1fa26c0b0f`。本机没有 SSH 读取该进程。本机文档测试使用的是 Python 3.10.9 的 `.venv`，与 104 的回报环境不同。systemd 模板仍指向 `.venv`，没有改成 Conda。
 
@@ -65,7 +66,23 @@ tail -n 80 data/logs/inference.log
 bash scripts/stop.sh
 ```
 
-重启就是先 `stop.sh` 再 `start.sh`。停止脚本只向本目录 pid 文件中的 inference API 发送 `SIGTERM`。超时后它不会发送 `SIGKILL`，也不会清理 8089、8189 或 8190。
+重启就是先 `stop.sh` 再 `start.sh`。停止脚本只向本目录 pid 文件中的 inference API 发送 `SIGTERM`。超时后它不会发送 `SIGKILL`，也不会清理 8089、8189、8190 或 8191。
+
+## Music3
+
+本仓库已经有 Music3 的本地实现。这次文档更新没有修改 104 的 `.env`，没有部署，也没有做真实 GPU 生成。真实 GPU 验收是 PENDING。
+
+以后在 104 上启用时再增加：
+
+```dotenv
+MUSIC_COMFYUI_BASE_URL=http://192.168.10.35:8191
+MUSIC_WORKERS=1
+MUSIC_POLL_INTERVAL_SECONDS=5
+MUSIC_TASK_TIMEOUT_SECONDS=5400
+MUSIC_REQUEST_TIMEOUT_SECONDS=120
+```
+
+Andy 的地址是 `192.168.10.35:8191`。用户此前在 104 上确认过 `/system_stats` 和 `/queue` 可以访问，ComfyUI 版本是 `0.33.0`。那次检查不是本次开发的生成验收。不要为了 Music3 停止或修改 8089、8189、8190、8191 上的现有进程。
 
 ## 备份和恢复
 

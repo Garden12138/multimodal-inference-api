@@ -1,10 +1,10 @@
 # Multimodal Inference API
 
-版本 1.0.0。独立的多模态推理 API，提供 MiniMax H3 图片和 MiniMax H3 视频的异步任务接口，直接调用本机 ComfyUI，不依赖 Multimodal Creative Studio。
+版本 1.0.0。独立的多模态推理 API，提供 MiniMax H3 图片、MiniMax H3 视频和 MiniMax Music3 的异步任务接口，直接调用 ComfyUI，不依赖 Multimodal Creative Studio。
 
-音乐生成只保留 Provider 扩展位，没有实现，也没有对应路由。
+Music3 已接入本仓库。自动化测试只使用 Mock ComfyUI。真实 GPU 验收仍是 PENDING，这次开发没有连接 Andy 的 8191 做生成。
 
-V1 端口是 8090。本机开发绑定 `127.0.0.1`，104 对内网服务时绑定 `0.0.0.0`。8089 留给现有旧服务，本版本拒绝绑定它，也不会迁移它。图片 ComfyUI 是 8190，视频 ComfyUI 是 8189。这两个进程不由本仓库的脚本停止。
+V1 端口是 8090。本机开发绑定 `127.0.0.1`，104 对内网服务时绑定 `0.0.0.0`。8089 留给现有旧服务，本版本拒绝绑定它，也不会迁移它。图片 ComfyUI 是 8190，视频 ComfyUI 是 8189。Music3 在本机的默认地址是 `127.0.0.1:8191`；104 上计划指向 Andy 的 `192.168.10.35:8191`。这些 ComfyUI 进程不由本仓库的脚本停止。
 
 ## 本地运行
 
@@ -32,7 +32,7 @@ bash scripts/stop.sh
 .venv/bin/python -m pytest
 ```
 
-测试使用 Mock ComfyUI，不代表真实 GPU 推理成功。
+测试使用 Mock ComfyUI，不代表真实 GPU 推理成功。Music3 的真实 GPU 验收仍是 PENDING。
 
 ## 文档
 
@@ -46,5 +46,6 @@ bash scripts/stop.sh
 - [104 远程真实验收](docs/reports/104-remote-acceptance-2026-11-13.md)
 - [104 运维验收](docs/reports/104-operations-acceptance-2026-11-13.md)
 - [V1 发布验收](docs/reports/v1-release-acceptance.md)
+- [Music3 本地实现报告](docs/reports/music3-local-implementation.md)
 
 Mock 测试通过不等于 104 真实推理通过。发布状态见 V1 发布验收。API 运维验收结论是 `READY_FOR_V1_PRODUCTION`。8089 仍未切换，`v1.0.0` 标签尚未创建。

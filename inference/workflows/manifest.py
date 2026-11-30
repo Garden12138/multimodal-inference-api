@@ -8,4 +8,5 @@ WORKFLOW_SHA256 = {
     "video/t2v_api.json": "310b09f72ff148ed21cee72cf04289b78a152a3602afbe19941450ba100f67ef",
     "video/i2v_api.json": "8adabe278aca1225019ac643f755650540a0e7549920c1303764a342c0f40762",
     "video/flf_api.json": "5af09fbb706431d100f5cb008aedf742d97e03ae1a0b0d1dd3a0a00b4eeb086d",
+    "music/t2m_api.json": "898a1375bd11481ecb5f8a587946a43819646ccb11a9aa1a5f4ba64159b55980",
 }

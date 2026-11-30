@@ -39,9 +39,14 @@ bash scripts/stop.sh
 ```text
 IMAGE_COMFYUI_BASE_URL=http://127.0.0.1:8190
 VIDEO_COMFYUI_BASE_URL=http://127.0.0.1:8189
+MUSIC_COMFYUI_BASE_URL=http://127.0.0.1:8191
+MUSIC_WORKERS=1
+MUSIC_POLL_INTERVAL_SECONDS=5
+MUSIC_TASK_TIMEOUT_SECONDS=5400
+MUSIC_REQUEST_TIMEOUT_SECONDS=120
 ```
 
-健康检查会读取 `/system_stats`。这不提交生成任务。如果本机没有 ComfyUI，`/v1/health` 和 `/v2/health` 会显示不可达或 degraded，进程本身仍可启动。
+健康检查会读取 `/system_stats`。这不提交生成任务。如果本机没有 ComfyUI，`/v1/health` 和 `/v2/health` 会显示不可达或 degraded，进程本身仍可启动。Music3 上游不可达也一样，不会单独阻止启动。
 
 ## 测试
 
@@ -49,7 +54,7 @@ VIDEO_COMFYUI_BASE_URL=http://127.0.0.1:8189
 .venv/bin/python -m pytest
 ```
 
-通过只说明 Mock 传输层和协议符合预期。不要把这份结果写成真实推理成功。
+通过只说明 Mock 传输层和协议符合预期。不要把这份结果写成真实推理成功。Music3 的真实 GPU 验收仍是 PENDING。
 
 ## 配置差异
 
@@ -59,6 +64,7 @@ VIDEO_COMFYUI_BASE_URL=http://127.0.0.1:8189
 | 旧 API | 不使用 8089 | 8089 保持不变，不迁移 |
 | 图片 ComfyUI | 本机 `127.0.0.1:8190`，可以不存在 | GPU 机器上的 `127.0.0.1:8190` |
 | 视频 ComfyUI | 本机 `127.0.0.1:8189`，可以不存在 | GPU 机器上的 `127.0.0.1:8189` |
+| Music3 ComfyUI | 本机 `127.0.0.1:8191`，可以不存在 | 计划指向 Andy `192.168.10.35:8191`。本次不改 104 的 `.env` |
 | 数据 | 本检出目录的 `data/` | 104 上该检出目录自己的 `data/` |
 | CIDR | 默认仅 loopback | 必须写成批准的内网范围 |
 | 降级开关 | 默认 `0` | 兼容现有 `768P` 客户端时设为 `1`，响应仍是 `608x352` |

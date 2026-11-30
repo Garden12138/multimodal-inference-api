@@ -56,6 +56,13 @@ class Settings:
     max_output_video_bytes: int = 200 * 1024 * 1024
     file_url_ttl_seconds: int = 3600
     idle_interval: float = 1.0
+    music_comfy_base_url: str = "http://127.0.0.1:8191"
+    music_workers: int = 1
+    music_poll_interval: float = 5.0
+    music_task_timeout: float = 5400.0
+    music_request_timeout: float = 120.0
+    music_workflow: Path = ROOT / "workflows" / "music" / "t2m_api.json"
+    max_output_audio_bytes: int = 100 * 1024 * 1024
 
     def __repr__(self) -> str:
         return (
@@ -130,6 +137,12 @@ def load_settings(environ: dict[str, str] | None = None, *, root: Path | None = 
         workflow_dir=workflow_dir,
         image_workflow_1mp=workflow_dir / "image" / "t2i_1mp_api.json",
         image_workflow_4mp=workflow_dir / "image" / "t2i_4mp_api.json",
+        music_comfy_base_url=_base_url(env.get("MUSIC_COMFYUI_BASE_URL", "http://127.0.0.1:8191")),
+        music_workers=_workers(env, "MUSIC_WORKERS"),
+        music_poll_interval=_float_env(env, "MUSIC_POLL_INTERVAL_SECONDS", 5.0),
+        music_task_timeout=_float_env(env, "MUSIC_TASK_TIMEOUT_SECONDS", 5400.0),
+        music_request_timeout=_float_env(env, "MUSIC_REQUEST_TIMEOUT_SECONDS", 120.0),
+        music_workflow=workflow_dir / "music" / "t2m_api.json",
     )
     return settings
 

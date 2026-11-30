@@ -102,9 +102,18 @@ def _submit(settings: Settings, provider: Provider, task: Task) -> bool:
     return False
 
 
+def _limits(settings: Settings, media_type: str) -> tuple[float, float]:
+    if media_type == "image":
+        return settings.image_task_timeout, settings.image_poll_interval
+    if media_type == "video":
+        return settings.video_task_timeout, settings.video_poll_interval
+    if media_type == "audio":
+        return settings.music_task_timeout, settings.music_poll_interval
+    raise RuntimeError(f"unsupported media type: {media_type}")
+
+
 def _poll(settings: Settings, provider: Provider, task: Task, stop: threading.Event) -> None:
-    timeout = settings.image_task_timeout if task.media_type == "image" else settings.video_task_timeout
-    interval = settings.image_poll_interval if task.media_type == "image" else settings.video_poll_interval
+    timeout, interval = _limits(settings, task.media_type)
     while not stop.is_set():
         current = get_task(settings, task.id)
         if current is None or current.status in TERMINAL_STATES:

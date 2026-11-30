@@ -71,4 +71,27 @@ PY
 
 视频 `content.url` 是绝对地址，并且只在 `succeeded` 时出现。
 
+## 音乐
+
+创建只表示入队。`max_duration` 这里用已验证示例里的 60，其他正整数也会被接口接受，最终是否能生成由 Music3 节点决定。真实 GPU 生成不在这些示例的执行范围内。
+
+```bash
+curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
+  -H "Authorization: Bearer $INFERENCE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"model":"MiniMax-Music3","caption":"Lo-fi hip-hop, chillhop, 78 BPM, warm Rhodes piano, dusty drums","lyrics":"[Verse]\nWrite lyrics here","max_duration":60}'
+```
+
+轮询到 `succeeded` 后再下载。`assets[0].url` 是相对路径，响应应为 `audio/mpeg`。
+
+```bash
+TASK_ID="$(python3 -c 'import json; print(json.load(open("/tmp/music-task.json"))["task_id"])')"
+curl -sS "$BASE/v1/music/generations/$TASK_ID" \
+  -H "Authorization: Bearer $INFERENCE_API_KEY" | tee /tmp/music-status.json
+URL="$(python3 -c 'import json; print(json.load(open("/tmp/music-status.json"))["assets"][0]["url"])')"
+curl -sS -L "$BASE$URL" -o /tmp/music.mp3
+```
+
+`needs_review` 时不要用同一输入自动再创建一次。任务默认最多等待 `MUSIC_TASK_TIMEOUT_SECONDS`，示例值是 5400 秒。
+
 图生和首末帧的请求体见 [Agent 接入](agent-integration.md)。不要使用远程图片 URL。

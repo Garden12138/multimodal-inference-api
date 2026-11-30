@@ -25,16 +25,18 @@ Authorization: Bearer <INFERENCE_API_KEY>
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/healthz` | 进程存活，不含上游细节 |
-| GET | `/v1/health` | 图片和视频 Provider 状态；音乐为 `not_implemented` |
+| GET | `/v1/health` | 图片、视频和音乐 Provider 状态。顶层 `status` 只汇总图片和视频 |
 | POST | `/v1/images/generations` | 创建图片任务，HTTP 202 |
 | GET | `/v1/images/generations/{task_id}` | 查询图片任务 |
-| GET | `/v1/files/{asset_id}` | 下载已登记图片，Bearer 或签名 |
+| POST | `/v1/music/generations` | 创建 Music3 任务，HTTP 202 |
+| GET | `/v1/music/generations/{task_id}` | 查询 Music3 任务 |
+| GET | `/v1/files/{asset_id}` | 下载已登记图片或 MP3，Bearer 或签名 |
 | GET | `/v2/health` | 视频协议健康检查 |
 | POST | `/v2/video_generation` | 创建视频任务，HTTP 200 |
 | GET | `/v2/query/video_generation/{task_id}` | 查询视频任务 |
 | GET | `/v2/files/{task_id}` | 签名下载视频 |
 
-没有 `GET /v1/music`、任务列表或取消接口。
+没有任务列表或取消接口。音乐只有单任务创建和查询。
 
 ## 图片
 
@@ -73,6 +75,74 @@ Authorization: Bearer <INFERENCE_API_KEY>
 `status` 取 `queued`、`submitting`、`running`、`succeeded`、`failed`、`needs_review`。失败和 `needs_review` 带 `error.code` 与 `error.message`。`needs_review` 同时带 `attention_required: true`。
 
 成功图片必须是可解码 PNG，尺寸与 `size` 一致，并保存在本服务目录。不满足时任务为 `failed`，`error.code` 为 `RESULT_INVALID`。
+
+## 音乐
+
+创建是异步的。HTTP 202 只表示任务已入队。
+
+```json
+{
+  "model": "MiniMax-Music3",
+  "caption": "Lo-fi hip-hop, chillhop, 78 BPM, warm Rhodes piano, dusty drums",
+  "lyrics": "[Verse]\nWrite lyrics here",
+  "max_duration": 60,
+  "seed": 118845391452212
+}
+```
+
+| 字段 | 规则 |
+|---|---|
+| `model` | 必须是 `MiniMax-Music3` |
+| `caption` | 必填，去掉首尾空白后不能为空 |
+| `lyrics` | 可选字符串，缺省为空字符串 |
+| `max_duration` | 必填正整数。已验证工作流示例里是 60，接口不把它做成白名单 |
+| `seed` | 可选非负整数。省略时服务生成一个 63 位随机数，并在响应里返回 |
+
+未知字段、错误 JSON、非对象 JSON 按图片接口的错误体拒绝。请求体受 `max_body_bytes` 限制，默认 36 MiB。V1 不接受调用方修改 `cfg_scale`、`top_k`、采样器、步数、解码参数或输出格式。
+
+创建响应：
+
+```json
+{
+  "task_id": "<32 hex>",
+  "model": "MiniMax-Music3",
+  "status": "queued",
+  "max_duration": 60,
+  "seed": 118845391452212
+}
+```
+
+`seed` 比示例多返回一个字段，用来让省略 seed 的调用方仍能复现这次请求。
+
+查询响应在成功时：
+
+```json
+{
+  "task_id": "<32 hex>",
+  "model": "MiniMax-Music3",
+  "status": "succeeded",
+  "max_duration": 60,
+  "seed": 118845391452212,
+  "assets": [
+    {
+      "asset_id": "<32 hex>",
+      "filename": "<task_id>.mp3",
+      "mime_type": "audio/mpeg",
+      "url": "/v1/files/<asset_id>?expires=<unix>&signature=<hex>",
+      "sha256": "<hex>",
+      "size_bytes": 1234567
+    }
+  ]
+}
+```
+
+状态与图片相同：`queued`、`submitting`、`running`、`succeeded`、`failed`、`needs_review`。失败和 `needs_review` 带 `error.code` 与 `error.message`。`needs_review` 同时带 `attention_required: true`。服务不会自动重交一次结果不确定的任务。
+
+下载仍走 `GET /v1/files/{asset_id}`。MP3 的 `Content-Type` 是 `audio/mpeg`，`Content-Disposition` 是 `inline`。图片仍是 `attachment`。Bearer 或未过期签名都可以下载。服务先核对数据库记录和 SHA-256，再返回字节。响应里没有 ComfyUI 路径。
+
+音乐默认任务超时是 `MUSIC_TASK_TIMEOUT_SECONDS=5400`。超时记为 `failed`，错误码 `PROVIDER_TIMEOUT`。这和 `needs_review` 不是同一种结果。Mock 测试通过不等于 Andy 上的真实生成通过。
+
+`GET /v1/health` 增加 `providers.music`。音乐 ComfyUI 不可达时，该对象为 `unreachable` 或 `degraded`，图片和视频对象保持各自结果，`/healthz` 仍只表示进程存活。
 
 ## 视频
 
@@ -149,6 +219,6 @@ X-H3-Resolution-Adjusted: true
 
 ## 错误码
 
-常见图片错误码：`INPUT_INVALID`、`UNAUTHORIZED`、`NOT_FOUND`、`FILE_MISSING`、`FILE_TAMPERED`、`RESULT_INVALID`、`PROVIDER_REJECTED`、`PROVIDER_TIMEOUT`、`SUBMISSION_UNCERTAIN`。
+常见图片和音乐错误码：`INPUT_INVALID`、`UNAUTHORIZED`、`NOT_FOUND`、`FILE_MISSING`、`FILE_TAMPERED`、`RESULT_INVALID`、`PROVIDER_REJECTED`、`PROVIDER_TIMEOUT`、`SUBMISSION_UNCERTAIN`、`WORKFLOW_NOT_READY`、`WORKFLOW_INVALID`、`BAD_JSON`、`BODY_TOO_LARGE`。
 
 视频协议错误仍用 `error.type` 与 `error.message`，不用图片错误码作为外部主字段。

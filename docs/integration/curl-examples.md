@@ -73,13 +73,13 @@ PY
 
 ## 音乐
 
-创建只表示入队。`max_duration` 这里用已验证示例里的 60，其他正整数也会被接口接受，最终是否能生成由 Music3 节点决定。真实 GPU 生成不在这些示例的执行范围内。
+创建只表示入队。`max_duration` 是最大生成时长，范围 0.04 到 360.0，模型可以提前结束。实际长度以 MP3 为准。真实 GPU 生成不在这些示例的执行范围内。
 
 ```bash
 curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
   -H "Authorization: Bearer $INFERENCE_API_KEY" \
   -H 'Content-Type: application/json' \
-  --data-binary '{"model":"MiniMax-Music3","caption":"Lo-fi hip-hop, chillhop, 78 BPM, warm Rhodes piano, dusty drums","lyrics":"[Verse]\nWrite lyrics here","max_duration":60}'
+  --data-binary '{"model":"MiniMax-Music3","caption":"A cinematic orchestral soundtrack with emotional piano and strings","lyrics":"","max_duration":60.0,"seed":123456}'
 ```
 
 轮询到 `succeeded` 后再下载。`assets[0].url` 是相对路径，响应应为 `audio/mpeg`。

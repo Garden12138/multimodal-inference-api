@@ -14,6 +14,7 @@ from inference.config import Settings
 from inference.db.repository import create_task, get_task, list_assets
 from inference.errors import InferenceError, ProtocolError
 from inference.providers.comfyui.music import MUSIC_MODEL
+from inference.workflows.music import normalize_duration, normalize_seed
 
 router = APIRouter(prefix="/v1")
 HEX_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -25,7 +26,7 @@ async def create_music(request: Request):
     if "application/json" not in request.headers.get("content-type", "").lower():
         raise InferenceError("UNSUPPORTED_MEDIA", "Content-Type 必须是 application/json。", 415)
     try:
-        body = await read_json_object(request, settings.max_body_bytes)
+        body = await read_json_object(request, settings.max_body_bytes, parse_nonfinite=True)
     except ProtocolError as exc:
         code = "BODY_TOO_LARGE" if exc.http_status == 413 else "BAD_JSON"
         message = "请求体过大。" if exc.http_status == 413 else "请求 JSON 无法解析。"
@@ -90,7 +91,7 @@ def get_music(task_id: str, request: Request):
     return JSONResponse(payload)
 
 
-def _parse_music_request(body: dict) -> tuple[str, str, int, int]:
+def _parse_music_request(body: dict) -> tuple[str, str, float, int]:
     unknown = set(body) - {"model", "caption", "lyrics", "max_duration", "seed"}
     if unknown:
         raise InferenceError("INPUT_INVALID", "请求包含不支持的字段。", 422)
@@ -105,13 +106,17 @@ def _parse_music_request(body: dict) -> tuple[str, str, int, int]:
             raise InferenceError("INPUT_INVALID", "lyrics 必须是字符串。", 422)
     else:
         lyrics = ""
-    max_duration = body.get("max_duration")
-    if isinstance(max_duration, bool) or not isinstance(max_duration, int) or max_duration <= 0:
-        raise InferenceError("INPUT_INVALID", "max_duration 必须是正整数。", 422)
+    if "max_duration" not in body:
+        raise InferenceError("INPUT_INVALID", "max_duration 必须是 0.04 到 360 之间的有限数值。", 422)
+    try:
+        max_duration = normalize_duration(body.get("max_duration"))
+    except ValueError as exc:
+        raise InferenceError("INPUT_INVALID", str(exc), 422) from exc
     if "seed" in body:
-        seed = body.get("seed")
-        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
-            raise InferenceError("INPUT_INVALID", "seed 必须是非负整数。", 422)
+        try:
+            seed = normalize_seed(body.get("seed"))
+        except ValueError as exc:
+            raise InferenceError("INPUT_INVALID", str(exc), 422) from exc
     else:
-        seed = secrets.randbits(63)
+        seed = normalize_seed(secrets.randbits(63))
     return caption.strip(), lyrics, max_duration, seed

@@ -127,7 +127,16 @@ def test_music_workflow_hash_and_preparation_changes_only_five_fields():
     assert prepared["37:9"]["inputs"]["cfg"] == MUSIC_BASELINE["cfg"]
     longer = prepare_music_workflow(path, "warm piano", "", 90, 7, task_id)
     assert longer["37:13"]["inputs"]["max_duration"] == 90
+    assert isinstance(longer["37:13"]["inputs"]["max_duration"], float)
     assert longer["37:13"]["inputs"]["lyrics"] == ""
+    fractional = prepare_music_workflow(path, "warm piano", "", 15.04, 7, task_id)
+    assert fractional["37:13"]["inputs"]["max_duration"] == 15.04
+    exact_float = prepare_music_workflow(path, "warm piano", "", 60.0, 7, task_id)
+    assert exact_float["37:13"]["inputs"]["max_duration"] == 60.0
+    assert isinstance(exact_float["37:13"]["inputs"]["max_duration"], float)
+    full = prepare_music_workflow(path, "warm piano", "", 360.0, 7, task_id)
+    assert full["37:13"]["inputs"]["max_duration"] == 360.0
+    assert isinstance(source["37:13"]["inputs"]["max_duration"], int)
     restored = copy.deepcopy(prepared)
     restored["37:13"]["inputs"]["caption"] = source["37:13"]["inputs"]["caption"]
     restored["37:13"]["inputs"]["lyrics"] = source["37:13"]["inputs"]["lyrics"]
@@ -146,7 +155,9 @@ def test_music_preparation_rejects_bad_values_and_mutated_sampler(tmp_path):
     task_id = "cd" * 16
     for kwargs in (
         {"caption": "a", "lyrics": "", "max_duration": 0, "seed": 1},
+        {"caption": "a", "lyrics": "", "max_duration": 360.04, "seed": 1},
         {"caption": "a", "lyrics": "", "max_duration": 60, "seed": -1},
+        {"caption": "a", "lyrics": "", "max_duration": 60, "seed": 18446744073709551616},
         {"caption": "   ", "lyrics": "", "max_duration": 60, "seed": 1},
     ):
         try:

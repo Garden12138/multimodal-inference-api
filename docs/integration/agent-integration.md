@@ -184,7 +184,7 @@ content = [
 
 ## 音乐
 
-`model` 必须是 `MiniMax-Music3`。`caption` 不能为空。`lyrics` 可以省略，省略后是空字符串。`max_duration` 是正整数；已验证工作流示例使用 60，但接口没有 15/30/60 这样的白名单。`seed` 可以省略，服务会生成一个非负整数并在创建和查询响应里返回。不要传 `cfg_scale`、采样器或输出格式，这些由已验证工作流固定。
+`model` 必须是 `MiniMax-Music3`。`caption` 不能为空。`lyrics` 可以省略，省略后是空字符串。`max_duration` 必填，是 0.04 到 360.0 之间的有限数值，整数和小数都可以。它表示最大生成时长，模型可以提前结束；成片长度要看下载后的 MP3。ComfyUI 节点默认 120 秒，但请求里不能省略这个字段。`seed` 可以省略；省略时服务生成整数并在响应里返回。传入时必须是 0 到 18446744073709551615 的 JSON 整数，不要用浮点数。JavaScript 超过 `9007199254740991` 会丢精度。不要传 `cfg_scale`、采样器或输出格式，这些由已验证工作流固定。
 
 创建返回 HTTP 202 和 `status=queued`。之后轮询，不要把 202 当成 MP3 已经生成。
 
@@ -192,7 +192,7 @@ content = [
 curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
   -H "Authorization: Bearer $INFERENCE_API_KEY" \
   -H 'Content-Type: application/json' \
-  --data-binary '{"model":"MiniMax-Music3","caption":"Lo-fi hip-hop, chillhop, 78 BPM, warm Rhodes piano, dusty drums","lyrics":"[Verse]\nWrite lyrics here","max_duration":60}'
+  --data-binary '{"model":"MiniMax-Music3","caption":"A cinematic orchestral soundtrack with emotional piano and strings","lyrics":"","max_duration":60.0,"seed":123456}'
 ```
 
 ```python
@@ -206,9 +206,10 @@ response = requests.post(
     headers=headers,
     json={
         "model": "MiniMax-Music3",
-        "caption": "Lo-fi hip-hop, chillhop, 78 BPM, warm Rhodes piano, dusty drums",
-        "lyrics": "[Verse]\nWrite lyrics here",
-        "max_duration": 60,
+        "caption": "A cinematic orchestral soundtrack with emotional piano and strings",
+        "lyrics": "",
+        "max_duration": 60.0,
+        "seed": 123456,
     },
     timeout=30,
 )

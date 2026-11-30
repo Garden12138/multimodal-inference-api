@@ -27,6 +27,7 @@ from inference.errors import InferenceError, ProviderError
 from inference.providers.base import Provider, TaskInput
 
 logger = logging.getLogger("inference.worker")
+# OUTPUT_TOO_LARGE is permanent. ASSET_STORAGE_FAILED stays retryable for other media.
 TRANSIENT = {"PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT", "ASSET_STORAGE_FAILED"}
 UNCERTAIN_MESSAGE = "无法确认上游是否已接受任务，未自动重新提交。"
 

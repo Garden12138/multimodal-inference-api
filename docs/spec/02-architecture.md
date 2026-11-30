@@ -48,7 +48,7 @@ Music3 Provider 身份是 `comfyui_minimax_music3`。它和图片、视频共用
 
 音频任务的 `media_type` 是 `audio`，`mode` 是 `t2m`。`prompt` 列保存 caption。`params_json` 同时保存 `caption`、`lyrics`、`max_duration` 和 `seed`。普通日志不写完整 lyrics，也不写 API Key。
 
-提交前只改工作流里的五个字段：`37:13.inputs.caption`、`37:13.inputs.lyrics`、`37:13.inputs.max_duration`、`37:38.inputs.seed`、`35.inputs.filename_prefix`。前缀是 `audio/inference_{task_id}`。采样、CFG、模型、分块解码和 MP3 V0 保持已验证基线。输出从 history 的节点 `35`、键 `audio` 读取，使用返回的 `filename`、`subfolder` 和 `type` 调用 `/view`。
+提交前只改工作流里的五个字段：`37:13.inputs.caption`、`37:13.inputs.lyrics`、`37:13.inputs.max_duration`、`37:38.inputs.seed`、`35.inputs.filename_prefix`。前缀是 `audio/inference_{task_id}`。`max_duration` 写入为 0.04 到 360.0 的浮点数。`seed` 是 0 到 18446744073709551615 的整数。采样、CFG、模型、分块解码和 MP3 V0 保持已验证基线。输出从 history 的节点 `35`、键 `audio` 读取，使用返回的 `filename`、`subfolder` 和 `type` 调用 `/view`。`subfolder` 只接受相对路径，拒绝 `..`、绝对路径、盘符、UNC 和 NUL。音乐文件超过大小上限时错误码是 `OUTPUT_TOO_LARGE`，任务直接失败。
 
 `/v1/health` 的 `providers.music` 单独报告 `ok`、`degraded` 或 `unreachable`。顶层 `status` 仍只汇总图片和视频，避免 Andy 的 Music3 暂时不可达时把原有总状态打成异常。`/healthz` 只表示本进程存活。音乐上游不可达不会阻止进程启动。
 

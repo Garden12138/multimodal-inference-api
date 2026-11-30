@@ -151,7 +151,7 @@ class ComfyUIMusic3Provider(Provider):
             if response.status_code >= 400 or not response.content:
                 raise ProviderError("RESULT_NOT_FOUND", "音乐结果无法下载。", 502)
             if len(response.content) > self.settings.max_output_audio_bytes:
-                raise ProviderError("ASSET_STORAGE_FAILED", "音乐结果过大，未能保存。", 500)
+                raise ProviderError("OUTPUT_TOO_LARGE", "音乐结果超过大小上限，未自动重新下载。", 500)
             if not looks_like_mp3(response.content):
                 raise ProviderError("RESULT_INVALID", "音乐服务返回的内容不是有效 MP3。", 502)
             filename = f"{task.task_id}.mp3" if len(clips) == 1 else f"{task.task_id}_{index}.mp3"

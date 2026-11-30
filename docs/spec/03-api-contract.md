@@ -83,10 +83,10 @@ Authorization: Bearer <INFERENCE_API_KEY>
 ```json
 {
   "model": "MiniMax-Music3",
-  "caption": "Lo-fi hip-hop, chillhop, 78 BPM, warm Rhodes piano, dusty drums",
-  "lyrics": "[Verse]\nWrite lyrics here",
-  "max_duration": 60,
-  "seed": 118845391452212
+  "caption": "A cinematic orchestral soundtrack with emotional piano and strings",
+  "lyrics": "",
+  "max_duration": 60.0,
+  "seed": 123456
 }
 ```
 
@@ -95,8 +95,12 @@ Authorization: Bearer <INFERENCE_API_KEY>
 | `model` | 必须是 `MiniMax-Music3` |
 | `caption` | 必填，去掉首尾空白后不能为空 |
 | `lyrics` | 可选字符串，缺省为空字符串 |
-| `max_duration` | 必填正整数。已验证工作流示例里是 60，接口不把它做成白名单 |
-| `seed` | 可选非负整数。省略时服务生成一个 63 位随机数，并在响应里返回 |
+| `max_duration` | 必填有限数值，int 或 float 都可以。范围 0.04 到 360.0。ComfyUI 节点默认是 120.0，但请求里仍然必须提供这个字段 |
+| `seed` | 可选整数，范围 0 到 18446744073709551615。省略时服务生成一个 63 位随机数，并在响应里返回 |
+
+`max_duration` 是本次生成允许的最大时长。模型可以提前结束。360 秒是生成预算上限，不是保证的成片长度。实际长度以下载后的 MP3 为准。0.04 是 ComfyUI 界面步进，接口不要求时长必须是 0.04 的整数倍。节点内部仍按 `round(max_duration * 25)` 计算帧数，上限 9000 帧。
+
+`seed` 必须用 JSON 整数传递，不能用浮点数。JavaScript 的安全整数只到 `9007199254740991`，更大的 seed 会在这类客户端里丢精度。
 
 未知字段、错误 JSON、非对象 JSON 按图片接口的错误体拒绝。请求体受 `max_body_bytes` 限制，默认 36 MiB。V1 不接受调用方修改 `cfg_scale`、`top_k`、采样器、步数、解码参数或输出格式。
 
@@ -107,12 +111,12 @@ Authorization: Bearer <INFERENCE_API_KEY>
   "task_id": "<32 hex>",
   "model": "MiniMax-Music3",
   "status": "queued",
-  "max_duration": 60,
-  "seed": 118845391452212
+  "max_duration": 60.0,
+  "seed": 123456
 }
 ```
 
-`seed` 比示例多返回一个字段，用来让省略 seed 的调用方仍能复现这次请求。
+响应里的 `max_duration` 统一为浮点数。`seed` 保持整数，供省略 seed 的调用方复现这次请求。
 
 查询响应在成功时：
 
@@ -121,8 +125,8 @@ Authorization: Bearer <INFERENCE_API_KEY>
   "task_id": "<32 hex>",
   "model": "MiniMax-Music3",
   "status": "succeeded",
-  "max_duration": 60,
-  "seed": 118845391452212,
+  "max_duration": 60.0,
+  "seed": 123456,
   "assets": [
     {
       "asset_id": "<32 hex>",
@@ -138,7 +142,7 @@ Authorization: Bearer <INFERENCE_API_KEY>
 
 状态与图片相同：`queued`、`submitting`、`running`、`succeeded`、`failed`、`needs_review`。失败和 `needs_review` 带 `error.code` 与 `error.message`。`needs_review` 同时带 `attention_required: true`。服务不会自动重交一次结果不确定的任务。
 
-下载仍走 `GET /v1/files/{asset_id}`。MP3 的 `Content-Type` 是 `audio/mpeg`，`Content-Disposition` 是 `inline`。图片仍是 `attachment`。Bearer 或未过期签名都可以下载。服务先核对数据库记录和 SHA-256，再返回字节。响应里没有 ComfyUI 路径。
+下载仍走 `GET /v1/files/{asset_id}`。MP3 的 `Content-Type` 是 `audio/mpeg`，`Content-Disposition` 是 `inline`。图片仍是 `attachment`。Bearer 或未过期签名都可以下载。服务先核对数据库记录和 SHA-256，再返回字节。响应里没有 ComfyUI 路径。超过音频大小上限时任务直接 `failed`，错误码是 `OUTPUT_TOO_LARGE`，不会反复下载。图片和视频原来的 `ASSET_STORAGE_FAILED` 重试不变。
 
 音乐默认任务超时是 `MUSIC_TASK_TIMEOUT_SECONDS=5400`。超时记为 `failed`，错误码 `PROVIDER_TIMEOUT`。这和 `needs_review` 不是同一种结果。Mock 测试通过不等于 Andy 上的真实生成通过。
 
@@ -219,6 +223,8 @@ X-H3-Resolution-Adjusted: true
 
 ## 错误码
 
-常见图片和音乐错误码：`INPUT_INVALID`、`UNAUTHORIZED`、`NOT_FOUND`、`FILE_MISSING`、`FILE_TAMPERED`、`RESULT_INVALID`、`PROVIDER_REJECTED`、`PROVIDER_TIMEOUT`、`SUBMISSION_UNCERTAIN`、`WORKFLOW_NOT_READY`、`WORKFLOW_INVALID`、`BAD_JSON`、`BODY_TOO_LARGE`。
+常见图片和音乐错误码：`INPUT_INVALID`、`UNAUTHORIZED`、`NOT_FOUND`、`FILE_MISSING`、`FILE_TAMPERED`、`RESULT_INVALID`、`PROVIDER_REJECTED`、`PROVIDER_TIMEOUT`、`SUBMISSION_UNCERTAIN`、`WORKFLOW_NOT_READY`、`WORKFLOW_INVALID`、`BAD_JSON`、`BODY_TOO_LARGE`、`OUTPUT_TOO_LARGE`。
+
+`OUTPUT_TOO_LARGE` 只用于音乐结果超过大小上限。它是终态失败，不会进入可重试集合。
 
 视频协议错误仍用 `error.type` 与 `error.message`，不用图片错误码作为外部主字段。

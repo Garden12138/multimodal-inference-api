@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 from pathlib import Path
 
-# The verified example file contains max_duration 60. That value is not a whitelist.
+# Taken from the running MiniMaxMusic3TextEncode node. This service does not import ComfyUI.
+MUSIC_FPS = 25
+MUSIC_MAX_AUDIO_FRAMES = 9000
+MUSIC_MIN_DURATION = 0.04
+MUSIC_DEFAULT_DURATION = 120.0
+MUSIC_MAX_DURATION = MUSIC_MAX_AUDIO_FRAMES / MUSIC_FPS
+SEED_MIN = 0
+SEED_MAX = 0xFFFFFFFFFFFFFFFF
+
+# The verified example file contains max_duration 60. The accepted range is 0.04 to 360.
 BASELINE = {
     "unet": "minimax_music3_dit_int8_convrot.safetensors",
     "clip": "minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
@@ -54,6 +64,35 @@ def _link(value, node_id: str, index: int) -> bool:
     return value == [node_id, index]
 
 
+def normalize_duration(value) -> float:
+    """Return one finite float. The 0.04 UI step is not an extra multiple constraint."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("max_duration 必须是 0.04 到 360 之间的有限数值")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError("max_duration 必须是 0.04 到 360 之间的有限数值") from exc
+    if not math.isfinite(number):
+        raise ValueError("max_duration 必须是 0.04 到 360 之间的有限数值")
+    below = number < MUSIC_MIN_DURATION and not math.isclose(number, MUSIC_MIN_DURATION, rel_tol=0.0, abs_tol=1e-9)
+    above = number > MUSIC_MAX_DURATION and not math.isclose(number, MUSIC_MAX_DURATION, rel_tol=0.0, abs_tol=1e-9)
+    if below or above:
+        raise ValueError("max_duration 必须是 0.04 到 360 之间的有限数值")
+    return number
+
+
+def normalize_seed(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < SEED_MIN or value > SEED_MAX:
+        raise ValueError("seed 必须是 0 到 18446744073709551615 之间的整数")
+    return value
+
+
+def bounded_audio_frames(max_duration) -> int:
+    """Mirror the node: min(9000, max(1, round(duration * 25))). Do not send this instead of max_duration."""
+    number = normalize_duration(max_duration)
+    return min(MUSIC_MAX_AUDIO_FRAMES, max(1, round(number * MUSIC_FPS)))
+
+
 def _number(value, expected: float) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -88,12 +127,14 @@ def validate_music_workflow(data) -> None:
         raise ValueError("音乐工作流文本编码参数与已验证基线不一致")
     if not isinstance(text.get("caption"), str) or not isinstance(text.get("lyrics"), str):
         raise ValueError("音乐工作流 caption 或 lyrics 无效")
-    duration = text.get("max_duration")
-    if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
-        raise ValueError("音乐工作流 max_duration 无效")
-    seed_value = seed.get("seed")
-    if isinstance(seed_value, bool) or not isinstance(seed_value, int) or seed_value < 0:
-        raise ValueError("音乐工作流 seed 无效")
+    try:
+        normalize_duration(text.get("max_duration"))
+    except ValueError as exc:
+        raise ValueError("音乐工作流 max_duration 无效") from exc
+    try:
+        normalize_seed(seed.get("seed"))
+    except ValueError as exc:
+        raise ValueError("音乐工作流 seed 无效") from exc
     if (
         not _link(sampler.get("seed"), "37:38", 0)
         or not _link(sampler.get("model"), "37:6", 0)
@@ -146,7 +187,7 @@ def prepare_music_workflow(
     path: Path,
     caption: str,
     lyrics: str,
-    max_duration: int,
+    max_duration: int | float,
     seed: int,
     task_id: str,
 ) -> dict:
@@ -156,15 +197,13 @@ def prepare_music_workflow(
         raise ValueError("caption 无效")
     if not isinstance(lyrics, str):
         raise ValueError("lyrics 无效")
-    if isinstance(max_duration, bool) or not isinstance(max_duration, int) or max_duration <= 0:
-        raise ValueError("max_duration 必须是正整数")
-    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
-        raise ValueError("seed 必须是非负整数")
+    duration = normalize_duration(max_duration)
+    seed_value = normalize_seed(seed)
     workflow = copy.deepcopy(load_music_workflow(path))
     workflow["37:13"]["inputs"]["caption"] = caption
     workflow["37:13"]["inputs"]["lyrics"] = lyrics
-    workflow["37:13"]["inputs"]["max_duration"] = max_duration
-    workflow["37:38"]["inputs"]["seed"] = seed
+    workflow["37:13"]["inputs"]["max_duration"] = duration
+    workflow["37:38"]["inputs"]["seed"] = seed_value
     workflow["35"]["inputs"]["filename_prefix"] = f"audio/inference_{task_id}"
     validate_music_workflow(workflow)
     return workflow

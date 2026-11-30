@@ -1,15 +1,19 @@
 import hashlib
+import math
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
 from inference.assets.storage import resolve_key
+from inference.config import ROOT
 from inference.db.repository import create_task, get_asset, get_task, init_db, mark_running, update_task, write_recovery_prompt
+from inference.errors import ProviderError
 from inference.jobs.scheduler import drain
 from inference.jobs.worker import process_one
-from inference.providers.comfyui.client import HttpResponse
+from inference.providers.comfyui.client import ComfyUIClient, HttpResponse, safe_subfolder
 from inference.providers.comfyui.music import extract_audio, interpret_music_history, looks_like_mp3
-from tests.helpers import ScriptedComfy, build_stack, make_settings, mp3_bytes, png_bytes
+from inference.workflows.music import SEED_MAX, bounded_audio_frames, prepare_music_workflow
+from tests.helpers import FakeTransport, ScriptedComfy, build_stack, make_settings, mp3_bytes, png_bytes
 
 LYRICS = "UNIQUE_LYRICS_TOKEN_SHOULD_NOT_LOG"
 
@@ -83,12 +87,6 @@ def test_music_auth_cidr_and_input_validation(tmp_path):
             response = _post(stack, _music_body(**extra))
             assert response.status_code == 422, extra
             assert response.json()["error"]["code"] == "INPUT_INVALID"
-        float_duration = stack.client.post(
-            "/v1/music/generations",
-            headers={**stack.headers, "content-type": "application/json"},
-            content=b'{"model":"MiniMax-Music3","caption":"warm","max_duration":60.0}',
-        )
-        assert float_duration.status_code == 422
         float_seed = stack.client.post(
             "/v1/music/generations",
             headers={**stack.headers, "content-type": "application/json"},
@@ -633,3 +631,195 @@ def test_audio_rows_do_not_disturb_existing_image_and_video(tmp_path):
         assert stack.client.get(f"/v1/music/generations/not-a-task", headers=stack.headers).status_code == 404
     finally:
         stack.client.__exit__(None, None, None)
+
+
+def _raw_music(stack, payload: bytes):
+    return stack.client.post(
+        "/v1/music/generations",
+        headers={**stack.headers, "content-type": "application/json"},
+        content=payload,
+    )
+
+
+def test_duration_and_seed_contract(tmp_path):
+    stack = build_stack(tmp_path)
+    task_id = "ab" * 16
+    path = ROOT / "workflows/music/t2m_api.json"
+    try:
+        rejected = [
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":0}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":0.039}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":360.04}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":-1}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":true}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":NaN}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":Infinity}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":-Infinity}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":"60"}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":60,"seed":-1}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":60,"seed":18446744073709551616}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":60,"seed":1.5}',
+            b'{"model":"MiniMax-Music3","caption":"warm","max_duration":60,"seed":true}',
+        ]
+        for payload in rejected:
+            response = _raw_music(stack, payload)
+            assert response.status_code == 422, payload
+            assert response.json()["error"]["code"] == "INPUT_INVALID"
+        assert stack.music.prompt_calls == []
+        for bad_duration in (0, 0.039, 360.04, -1, True, float("nan"), float("inf"), float("-inf"), "60"):
+            try:
+                prepare_music_workflow(path, "warm", "", bad_duration, 1, task_id)
+            except (ValueError, TypeError):
+                continue
+            raise AssertionError(f"duration reached workflow preparation: {bad_duration}")
+        for bad_seed in (-1, SEED_MAX + 1, True):
+            try:
+                prepare_music_workflow(path, "warm", "", 60, bad_seed, task_id)
+            except (ValueError, TypeError):
+                continue
+            raise AssertionError(f"seed reached workflow preparation: {bad_seed}")
+
+        accepted = (
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":0.04,"seed":0}', 0.04, 0),
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":0.08,"seed":1}', 0.08, 1),
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":15.04,"seed":1}', 15.04, 1),
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":60,"seed":1}', 60.0, 1),
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":60.0,"seed":1}', 60.0, 1),
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":120.0,"seed":1}', 120.0, 1),
+            (b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":360.0,"seed":1}', 360.0, 1),
+            (
+                b'{"model":"MiniMax-Music3","caption":"warm piano","max_duration":60,"seed":18446744073709551615}',
+                60.0,
+                SEED_MAX,
+            ),
+        )
+        for payload, duration, seed in accepted:
+            before = len(stack.music.prompt_calls)
+            response = _raw_music(stack, payload)
+            assert response.status_code == 202, response.text
+            body = response.json()
+            assert isinstance(body["max_duration"], float)
+            assert math.isclose(body["max_duration"], duration, rel_tol=0.0, abs_tol=1e-9)
+            assert body["seed"] == seed
+            assert isinstance(body["seed"], int)
+            drain(stack.settings, stack.registry)
+            workflow = stack.music.prompt_calls[-1]["json"]["prompt"]
+            node_duration = workflow["37:13"]["inputs"]["max_duration"]
+            assert isinstance(node_duration, float)
+            assert node_duration == body["max_duration"]
+            assert math.isclose(node_duration, duration, rel_tol=0.0, abs_tol=1e-9)
+            assert workflow["37:38"]["inputs"]["seed"] == seed
+            assert isinstance(workflow["37:38"]["inputs"]["seed"], int)
+            assert len(stack.music.prompt_calls) == before + 1
+        assert bounded_audio_frames(0.04) == 1
+        assert bounded_audio_frames(15.04) == 376
+        assert bounded_audio_frames(360) == 9000
+        prepared = prepare_music_workflow(path, "warm", "", 15.04, 1, task_id)
+        assert prepared["37:13"]["inputs"]["max_duration"] == 15.04
+        assert "seconds" not in prepared["37:13"]["inputs"] or prepared["37:15"]["inputs"]["seconds"] == ["37:13", 1]
+        assert len(stack.music.prompt_calls) == len(accepted)
+    finally:
+        stack.client.__exit__(None, None, None)
+
+
+def test_audio_subfolder_and_output_size_are_permanent_failures(tmp_path):
+    assert safe_subfolder("") is True
+    assert safe_subfolder("audio") is True
+    assert safe_subfolder("audio/inference_abc") is True
+    assert safe_subfolder("audio\\clips") is True
+    assert safe_subfolder("../") is False
+    assert safe_subfolder("audio/../") is False
+    assert safe_subfolder("audio/../secret") is False
+    assert safe_subfolder("/tmp/audio") is False
+    assert safe_subfolder("C:/Windows/audio") is False
+    assert safe_subfolder("C:\\Windows\\audio") is False
+    assert safe_subfolder("\\\\server\\share") is False
+    assert safe_subfolder("//server/share") is False
+    assert safe_subfolder("audio\\..\\secret") is False
+    assert safe_subfolder("audio\x00clip") is False
+
+    calls = []
+
+    def refuse(call):
+        calls.append(call)
+        raise AssertionError("unsafe view was sent")
+
+    client = ComfyUIClient("http://127.0.0.1:8191", FakeTransport(refuse))
+    for subfolder in ("../x", "audio/../x", "/tmp", "C:/x", "\\\\server\\share", "audio\\..\\x", "a\x00b"):
+        try:
+            client.view("clip.mp3", subfolder, "output", 5)
+        except ProviderError as exc:
+            assert exc.code == "RESULT_NOT_FOUND"
+        else:
+            raise AssertionError(f"unsafe subfolder was accepted: {subfolder}")
+    assert calls == []
+
+    safe_transport_calls = []
+
+    def allow(call):
+        safe_transport_calls.append(call["url"])
+        return HttpResponse(200, {"content-type": "audio/mpeg"}, mp3_bytes())
+
+    safe_client = ComfyUIClient("http://127.0.0.1:8191", FakeTransport(allow))
+    assert safe_client.view("clip.mp3", "audio/inference", "output", 5).status_code == 200
+    assert safe_client.view("clip.mp3", "", "output", 5).status_code == 200
+    assert len(safe_transport_calls) == 2
+
+    unsafe = ScriptedComfy(audio=mp3_bytes())
+    original = unsafe.handle
+
+    def history_only(call):
+        if call["url"].endswith("/prompt") or call["url"].endswith("/system_stats"):
+            return original(call)
+        if "/history/" in call["url"]:
+            unsafe.polls += 1
+            return 200, {
+                unsafe.prompt_id: {
+                    "status": {"status_str": "success", "completed": True},
+                    "outputs": {
+                        "35": {"audio": [{"filename": "clip.mp3", "subfolder": "audio/../secret", "type": "output"}]}
+                    },
+                }
+            }
+        if "/view?" in call["url"]:
+            raise AssertionError("view was requested for an unsafe subfolder")
+        return original(call)
+
+    unsafe.transport.handler = history_only
+    unsafe_stack = build_stack(tmp_path / "path", music=unsafe)
+    try:
+        created = _post(unsafe_stack)
+        drain(unsafe_stack.settings, unsafe_stack.registry)
+        body = unsafe_stack.client.get(
+            f"/v1/music/generations/{created.json()['task_id']}",
+            headers=unsafe_stack.headers,
+        ).json()
+        assert body["status"] == "failed"
+        assert body["error"]["code"] == "RESULT_NOT_FOUND"
+        assert len(unsafe.prompt_calls) == 1
+        assert not any("/view?" in call["url"] for call in unsafe.transport.calls)
+    finally:
+        unsafe_stack.client.__exit__(None, None, None)
+
+    oversized = build_stack(
+        tmp_path / "large",
+        music=ScriptedComfy(audio=mp3_bytes()),
+        max_output_audio_bytes=8,
+    )
+    try:
+        created = _post(oversized)
+        drain(oversized.settings, oversized.registry)
+        body = oversized.client.get(
+            f"/v1/music/generations/{created.json()['task_id']}",
+            headers=oversized.headers,
+        ).json()
+        assert body["status"] == "failed"
+        assert body["error"]["code"] == "OUTPUT_TOO_LARGE"
+        assert len(oversized.music.prompt_calls) == 1
+        assert len([call for call in oversized.music.transport.calls if "/view?" in call["url"]]) == 1
+        drain(oversized.settings, oversized.registry)
+        assert len(oversized.music.prompt_calls) == 1
+        assert len([call for call in oversized.music.transport.calls if "/view?" in call["url"]]) == 1
+        assert get_task(oversized.settings, created.json()["task_id"]).status == "failed"
+    finally:
+        oversized.client.__exit__(None, None, None)

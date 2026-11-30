@@ -72,7 +72,12 @@ def safe_filename(filename: str) -> bool:
 
 
 def safe_subfolder(subfolder: str) -> bool:
-    if not isinstance(subfolder, str):
+    """Allow a relative ComfyUI subfolder. Reject traversal, absolute paths, drives, UNC, and NUL."""
+    if not isinstance(subfolder, str) or "\x00" in subfolder:
+        return False
+    if subfolder.startswith(("/", "\\")):
+        return False
+    if len(subfolder) >= 2 and subfolder[0].isalpha() and subfolder[1] == ":":
         return False
     return all(part != ".." for part in subfolder.replace("\\", "/").split("/"))
 

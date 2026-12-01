@@ -30,6 +30,11 @@ def data_image(width: int = 320, height: int = 320, color=(255, 0, 0)) -> str:
     return "data:image/png;base64," + base64.b64encode(png_bytes(width, height, color)).decode()
 
 
+def mp3_bytes() -> bytes:
+    """Small stand-in MP3: ID3 header plus an MPEG frame sync. Not a real encode."""
+    return b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x64" + (b"\x00" * 32)
+
+
 class FakeTransport:
     def __init__(self, handler):
         self.handler = handler
@@ -56,13 +61,23 @@ class FakeTransport:
 
 
 class ScriptedComfy:
-    def __init__(self, *, mode="success", image: bytes | None = None, prompt_id="prompt-1", pending_polls=0):
+    def __init__(
+        self,
+        *,
+        mode="success",
+        image: bytes | None = None,
+        audio: bytes | None = None,
+        prompt_id="prompt-1",
+        pending_polls=0,
+    ):
         self.mode = mode
         self.image = image
+        self.audio = audio
         self.prompt_id = prompt_id
         self.pending_polls = pending_polls
         self.polls = 0
         self.poll_failures = 0
+        self.poll_connection_failures = 0
         self.view_failures = 0
         self.video = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
         self.transport = FakeTransport(self.handle)
@@ -88,6 +103,9 @@ class ScriptedComfy:
             return 200, {"prompt_id": self.prompt_id}
         if "/history/" in url:
             self.polls += 1
+            if self.poll_connection_failures:
+                self.poll_connection_failures -= 1
+                raise ConnectionError("poll")
             if self.poll_failures:
                 self.poll_failures -= 1
                 raise TimeoutError("poll")
@@ -95,6 +113,16 @@ class ScriptedComfy:
                 return 200, {self.prompt_id: {"status": {"status_str": "error", "completed": True}, "outputs": {}}}
             if self.mode == "pending" or self.polls <= self.pending_polls:
                 return 200, {}
+            if self.audio is not None:
+                body = {
+                    self.prompt_id: {
+                        "status": {"status_str": "success", "completed": True},
+                        "outputs": {
+                            "35": {"audio": [{"filename": "clip.mp3", "subfolder": "audio", "type": "output"}]}
+                        },
+                    }
+                }
+                return 200, body
             if self.image is not None:
                 body = {
                     self.prompt_id: {
@@ -114,6 +142,8 @@ class ScriptedComfy:
             if self.view_failures:
                 self.view_failures -= 1
                 raise TimeoutError("view")
+            if self.audio is not None:
+                return HttpResponse(200, {"content-type": "audio/mpeg"}, self.audio)
             if self.image is not None:
                 return HttpResponse(200, {"content-type": "image/png"}, self.image)
             return HttpResponse(200, {"content-type": "video/mp4"}, self.video)
@@ -150,6 +180,12 @@ def make_settings(tmp: Path, **overrides) -> Settings:
         workflow_dir=workflow_dir,
         image_workflow_1mp=workflow_dir / "image" / "t2i_1mp_api.json",
         image_workflow_4mp=workflow_dir / "image" / "t2i_4mp_api.json",
+        music_comfy_base_url="http://127.0.0.1:8191",
+        music_workers=1,
+        music_poll_interval=0.01,
+        music_task_timeout=30.0,
+        music_request_timeout=30.0,
+        music_workflow=workflow_dir / "music" / "t2m_api.json",
         idle_interval=0.01,
     )
     values.update(overrides)
@@ -158,15 +194,31 @@ def make_settings(tmp: Path, **overrides) -> Settings:
     return settings
 
 
-def build_stack(tmp: Path, *, image: ScriptedComfy | None = None, video: ScriptedComfy | None = None, **overrides):
+def build_stack(
+    tmp: Path,
+    *,
+    image: ScriptedComfy | None = None,
+    video: ScriptedComfy | None = None,
+    music: ScriptedComfy | None = None,
+    **overrides,
+):
     image = image or ScriptedComfy(image=png_bytes(1024, 1024))
     video = video or ScriptedComfy()
+    music = music or ScriptedComfy(audio=mp3_bytes())
     settings = make_settings(tmp, **overrides)
-    registry = Registry(settings, image.transport, video.transport)
+    registry = Registry(settings, image.transport, video.transport, music.transport)
     app = create_app(settings, registry, start_workers_enabled=False)
     client = TestClient(app, client=("127.0.0.1", 12345))
     client.__enter__()
-    return SimpleNamespace(settings=settings, registry=registry, client=client, image=image, video=video, headers={"Authorization": "Bearer " + settings.api_key})
+    return SimpleNamespace(
+        settings=settings,
+        registry=registry,
+        client=client,
+        image=image,
+        video=video,
+        music=music,
+        headers={"Authorization": "Bearer " + settings.api_key},
+    )
 
 
 def video_payload(**extra):

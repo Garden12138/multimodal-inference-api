@@ -1,4 +1,4 @@
-"""One worker pool per modality. Image and video can run at the same time."""
+"""One worker pool per modality. Image, video, and audio can run at the same time."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ def start_workers(settings: Settings, registry: Registry, stop: threading.Event)
     assignments = (
         ("image", settings.image_workers, registry.image),
         ("video", settings.video_workers, registry.video),
+        ("audio", settings.music_workers, registry.music),
     )
     for media_type, count, provider in assignments:
         for index in range(count):
@@ -51,7 +52,11 @@ def drain(settings: Settings, registry: Registry, *, limit: int = 20, stop: thre
     ran = 0
     while ran < limit and not stop.is_set():
         progress = False
-        for media_type, provider in (("image", registry.image), ("video", registry.video)):
+        for media_type, provider in (
+            ("image", registry.image),
+            ("video", registry.video),
+            ("audio", registry.music),
+        ):
             if process_one(settings, provider, media_type, f"manual-{media_type}", stop):
                 progress = True
                 ran += 1

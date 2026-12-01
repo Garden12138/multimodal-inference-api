@@ -20,6 +20,8 @@ bash scripts/status.sh
 
 工作流缺失或被改动时，Provider 状态是 `degraded`，提交会失败且不会发送 `/prompt`。用测试中的 SHA-256 对比 `workflows/`。
 
+`providers.music.status` 为 `unreachable` 或 `degraded` 时，图片和视频仍按各自的 ComfyUI 报告。音乐上游不可达不会阻止 API 启动，也不会让 `/healthz` 失败。顶层 `status` 只汇总图片和视频。
+
 ## 视频请求 422
 
 - 没有设置 `VIDEO_ALLOW_RESOLUTION_FALLBACK=1` 时，`768P` 会被拒绝。这是预期行为。
@@ -37,7 +39,7 @@ bash scripts/status.sh
 1. 不要用同一个请求自动再创建一次。
 2. 在对应的 ComfyUI 历史里按 `client_id`（等于本服务 `task_id`）查看是否已经有 `prompt_id`。查看历史不是重启 ComfyUI。
 3. 如果没有这次提交，向调用方返回当前错误，并由调用方决定是否新建任务。
-4. 如果确认上游已经接受，V1 没有安全的恢复接口。不要为了续跑去改 8089，也不要重启 8189 或 8190。需要人工续跑时，只修改本 API 目录的 `data/inference.db`：在停掉本 API 后，把该任务写成 `running`、填上确认过的 `provider_task_id`、清空 `worker_id`，然后只启动本 API。这一步绕过状态机，只在上游编号已经核对之后进行。不能确认时不要改行。
+4. 如果确认上游已经接受，V1 没有安全的恢复接口。不要为了续跑去改 8089，也不要重启 8189、8190 或 8191。需要人工续跑时，只修改本 API 目录的 `data/inference.db`：在停掉本 API 后，把该任务写成 `running`、填上确认过的 `provider_task_id`、清空 `worker_id`，然后只启动本 API。这一步绕过状态机，只在上游编号已经核对之后进行。不能确认时不要改行。音乐任务同样适用，上游是 `MUSIC_COMFYUI_BASE_URL`。
 
 ## 重启、升级和回退
 
@@ -49,4 +51,8 @@ bash scripts/status.sh
 
 ## 超时
 
-图片默认 1800 秒，视频默认 3600 秒，从进入 `submitting` 开始计算。超时后任务为 `failed`，错误码 `PROVIDER_TIMEOUT`，不会重新提交。ComfyUI 里原任务可能仍在运行，需要人工查看后再决定是否新建。
+图片默认 1800 秒，视频默认 3600 秒，音乐默认 5400 秒，从进入 `submitting` 开始计算。超时后任务为 `failed`，错误码 `PROVIDER_TIMEOUT`，不会重新提交。ComfyUI 里原任务可能仍在运行，需要人工查看后再决定是否新建。这个超时不是 `needs_review`。
+
+2026-12-01 的 Music3 真实样本把 `max_duration` 设为 15，轮询观察到约 360 秒完成，成片约 15.02 秒。360 秒是参数允许的上限，没有做过真实生成。按这次 15 秒样本的耗时比例外推，最大时长有可能超过 5400 秒任务超时。这不是性能承诺，只说明当前超时不能覆盖未验证的最大时长。
+
+用返回的绝对下载地址访问时，来源 IP 必须落在 CIDR 白名单里。签名不包含 Host。来源不在白名单时返回 403，任务状态不变。在同一台 API 上保留原来的 path、query 和 signature，改用已允许的 loopback 地址即可下载。不要为此放宽 CIDR，也不要改签名算法。

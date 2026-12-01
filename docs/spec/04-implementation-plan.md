@@ -18,4 +18,4 @@
 
 - 104 上的真实 1024、2048、T2V、I2V、FLF
 - 把流量从现有 8089 服务切到本服务
-- Music3 推理
+- Music3 真实 GPU 验收。本地 Mock 实现见 [Music3 本地实现报告](../reports/music3-local-implementation.md)

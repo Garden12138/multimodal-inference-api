@@ -8,6 +8,8 @@ import pytest
 from inference.config import ROOT
 from inference.workflows.image import BASELINE, PROMPT_MARKER, prepare_workflow
 from inference.workflows.manifest import WORKFLOW_SHA256
+from inference.workflows.music import BASELINE as MUSIC_BASELINE
+from inference.workflows.music import prepare_music_workflow
 from inference.workflows.video import BASELINE as VIDEO_BASELINE
 from inference.workflows.video import prepare_video_workflow
 
@@ -90,6 +92,87 @@ def test_video_preparation_keeps_model_steps_and_resolution():
             assert "up-first.png" in encoded
         if mode == "flf":
             assert "up-last.png" in encoded
+
+
+def test_music_workflow_hash_and_preparation_changes_only_five_fields():
+    import copy
+
+    path = ROOT / "workflows/music/t2m_api.json"
+    raw = path.read_bytes()
+    assert len(raw) == 6062
+    assert hashlib.sha256(raw).hexdigest() == WORKFLOW_SHA256["music/t2m_api.json"]
+    assert hashlib.sha256(raw).hexdigest() == "898a1375bd11481ecb5f8a587946a43819646ccb11a9aa1a5f4ba64159b55980"
+    source = json.loads(raw)
+    assert source["37:13"]["class_type"] == "MiniMaxMusic3TextEncode"
+    assert source["37:13"]["inputs"]["max_duration"] == 60
+    assert source["37:13"]["inputs"]["cfg_scale"] == MUSIC_BASELINE["cfg_scale"]
+    assert source["37:13"]["inputs"]["top_k"] == MUSIC_BASELINE["top_k"]
+    assert source["37:38"]["inputs"]["seed"] == 118845391452212
+    assert source["37:9"]["inputs"]["steps"] == MUSIC_BASELINE["steps"]
+    assert source["37:42"]["inputs"]["tile_size"] == MUSIC_BASELINE["tile_size"]
+    assert source["37:43"]["inputs"]["switch"] is True
+    assert source["35"]["inputs"]["filename_prefix"] == "audio/audio_minimax_music3"
+    assert source["35"]["inputs"]["format"] == "mp3"
+    assert source["35"]["inputs"]["format.quality"] == "V0"
+    task_id = "ab" * 16
+    prepared = prepare_music_workflow(path, "warm piano", "[Verse]\nhello", 15, 0, task_id)
+    assert path.read_bytes() == raw
+    assert prepared["37:13"]["inputs"]["caption"] == "warm piano"
+    assert prepared["37:13"]["inputs"]["lyrics"] == "[Verse]\nhello"
+    assert prepared["37:13"]["inputs"]["max_duration"] == 15
+    assert prepared["37:38"]["inputs"]["seed"] == 0
+    assert prepared["35"]["inputs"]["filename_prefix"] == f"audio/inference_{task_id}"
+    assert prepared["37:13"]["inputs"]["seed"] == ["37:38", 0]
+    assert prepared["37:9"]["inputs"]["steps"] == 30
+    assert prepared["37:9"]["inputs"]["cfg"] == MUSIC_BASELINE["cfg"]
+    longer = prepare_music_workflow(path, "warm piano", "", 90, 7, task_id)
+    assert longer["37:13"]["inputs"]["max_duration"] == 90
+    assert isinstance(longer["37:13"]["inputs"]["max_duration"], float)
+    assert longer["37:13"]["inputs"]["lyrics"] == ""
+    fractional = prepare_music_workflow(path, "warm piano", "", 15.04, 7, task_id)
+    assert fractional["37:13"]["inputs"]["max_duration"] == 15.04
+    exact_float = prepare_music_workflow(path, "warm piano", "", 60.0, 7, task_id)
+    assert exact_float["37:13"]["inputs"]["max_duration"] == 60.0
+    assert isinstance(exact_float["37:13"]["inputs"]["max_duration"], float)
+    full = prepare_music_workflow(path, "warm piano", "", 360.0, 7, task_id)
+    assert full["37:13"]["inputs"]["max_duration"] == 360.0
+    assert isinstance(source["37:13"]["inputs"]["max_duration"], int)
+    restored = copy.deepcopy(prepared)
+    restored["37:13"]["inputs"]["caption"] = source["37:13"]["inputs"]["caption"]
+    restored["37:13"]["inputs"]["lyrics"] = source["37:13"]["inputs"]["lyrics"]
+    restored["37:13"]["inputs"]["max_duration"] = source["37:13"]["inputs"]["max_duration"]
+    restored["37:38"]["inputs"]["seed"] = source["37:38"]["inputs"]["seed"]
+    restored["35"]["inputs"]["filename_prefix"] = source["35"]["inputs"]["filename_prefix"]
+    assert restored == source
+
+
+def test_music_preparation_rejects_bad_values_and_mutated_sampler(tmp_path):
+    path = ROOT / "workflows/music/t2m_api.json"
+    raw = path.read_bytes()
+    task_id = "cd" * 16
+    for kwargs in (
+        {"caption": "a", "lyrics": "", "max_duration": 0, "seed": 1},
+        {"caption": "a", "lyrics": "", "max_duration": 360.04, "seed": 1},
+        {"caption": "a", "lyrics": "", "max_duration": 60, "seed": -1},
+        {"caption": "a", "lyrics": "", "max_duration": 60, "seed": 18446744073709551616},
+        {"caption": "   ", "lyrics": "", "max_duration": 60, "seed": 1},
+    ):
+        try:
+            prepare_music_workflow(path, task_id=task_id, **kwargs)
+        except ValueError:
+            continue
+        raise AssertionError(f"invalid preparation accepted: {kwargs}")
+    source = json.loads(raw)
+    source["37:9"]["inputs"]["steps"] = 10
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(source), encoding="utf-8")
+    try:
+        prepare_music_workflow(bad, "a", "", 60, 1, task_id)
+    except ValueError as exc:
+        assert "采样" in str(exc)
+    else:
+        raise AssertionError("mutated steps were accepted")
+    assert path.read_bytes() == raw
 
 
 def test_mutated_image_steps_are_rejected(tmp_path):

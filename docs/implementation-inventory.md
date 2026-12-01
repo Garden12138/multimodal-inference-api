@@ -121,4 +121,17 @@ Studio 验收记录和原 Native API 都写明实际输出是 **608×352**，约
 - 签名链接在过期前等价于下载能力，只应在允许的 CIDR 内传递。
 - 图片和视频默认各一个 Worker。调高 Worker 数可能让同一张 GPU 并行，本服务不会因此改模型参数，但也不建议在未经验证时提高。
 - Mock 测试不证明 104 上的真实出图或出视频。
-- Music3 没有实现。
+
+## Music3（2026-11-30 本地集成）
+
+上面的盘点日期是 2026-11-12，当时没有音乐路由。当前工作区已经加入 MiniMax Music3：
+
+| 项目 | 值 |
+|---|---|
+| 工作流 | `workflows/music/t2m_api.json` |
+| SHA-256 | `898a1375bd11481ecb5f8a587946a43819646ccb11a9aa1a5f4ba64159b55980` |
+| 字节数 | 6062 |
+| Provider | `comfyui_minimax_music3` |
+| 运行时可替换字段 | `37:13` 的 caption、lyrics、max_duration，`37:38` 的 seed，`35` 的 filename_prefix |
+
+已验证示例里的 `max_duration` 是 60。节点范围是 0.04 到 360.0，seed 最大为 18446744073709551615。15 秒真实样本见 [104 Music3 验收](reports/104-music3-acceptance-2026-12-01.md)。360 秒没有真实生成记录。图片和视频工作流文件没有改。

@@ -1,17 +1,20 @@
 # 104 部署说明
 
-本文描述 104 上的 API 进程，不是 GPU 上的 ComfyUI，也不是 Mac 上的开发进程。图片 ComfyUI 继续使用该机器上的 `127.0.0.1:8190`，视频 ComfyUI 继续使用 `127.0.0.1:8189`。本仓库的脚本不停止、不替换这两个进程。
+本文描述部署机上的 API 进程，不是 ComfyUI，也不是开发机进程。本仓库的脚本不停止、不替换 ComfyUI 或 8088 上的现有服务。
 
-V1 正式端口是 **8090**。8089 留给现有旧服务，不迁移。`load_settings()`、`scripts/install.sh` 和 `scripts/start.sh` 遇到 `INFERENCE_PORT=8089` 会直接退出。
+正式端口是 **8090**。旧 API 8089 已下线，不要恢复。`load_settings()`、`scripts/install.sh` 和 `scripts/start.sh` 仍然拒绝 `INFERENCE_PORT=8089`。
 
-| 角色 | 地址 |
+| 角色 | 当前部署 |
 |---|---|
 | 本 API | `0.0.0.0:8090`，再用 `INFERENCE_ALLOWED_CIDRS` 限制来源 |
-| 旧 API | 8089，保持不变 |
-| 图片 ComfyUI | `127.0.0.1:8190` |
-| 视频 ComfyUI | `127.0.0.1:8189` |
+| 旧 API 8089 | 已下线 |
+| 图片 ComfyUI | 部署机本机 `127.0.0.1:8190` |
+| 视频 ComfyUI | 部署机本机 `127.0.0.1:8189` |
+| Music3 ComfyUI | `MUSIC_COMFYUI_BASE_URL`，2026-12-01 验收时指向 Music3 主机的 8191 |
 
-`scripts/install.sh` 在检出目录创建 `.venv`，systemd 模板也调用这个解释器。操作人员于 2026-11-13 回报：104 实际使用 Conda 环境 `multimodal-inference-api`、Python 3.11.18，运行 Commit 为 `6e021ac9b35169198fd2bd03261f7c1fa26c0b0f`。本机没有 SSH 读取该进程。本机文档测试使用的是 Python 3.10.9 的 `.venv`，与 104 的回报环境不同。systemd 模板仍指向 `.venv`，没有改成 Conda。
+已有部署使用 Conda 环境 `multimodal-inference-api`、Python 3.11.18，项目目录是 `~/ai-services/multimodal-inference-api`。`scripts/install.sh` 和 `scripts/start.sh` 默认使用检出目录里的 `.venv`，适合首次安装。systemd 模板也指向 `.venv`。这次不改启动脚本，也不把已有 Conda 部署改成 `.venv`。
+
+2026-12-01 的图片 1024、视频文生和 Music3 15 秒技术验收结论为 PASS，见 [104 Music3 验收](../reports/104-music3-acceptance-2026-12-01.md)。图片 2048、I2V 和 FLF 的记录仍是 2026-11-13 的历史验收，本轮没有重跑。
 
 五种真实生成已在 2026-11-13 通过，见 [104 远程真实验收](../reports/104-remote-acceptance-2026-11-13.md)。同日的重启与历史文件恢复见 [104 运维验收](../reports/104-operations-acceptance-2026-11-13.md)。检查步骤仍保留在 [104 重启验收方案](../reports/104-restart-acceptance-plan.md)。下面的安装步骤是操作手册。文档更新没有重新执行安装，也没有 SSH。
 
@@ -23,24 +26,31 @@ V1 正式端口是 **8090**。8089 留给现有旧服务，不迁移。`load_set
 
 ```dotenv
 INFERENCE_API_KEY=<新密钥，不要复用到日志>
-INFERENCE_ALLOWED_CIDRS=127.0.0.1/32,::1/128,192.168.10.0/24
-INFERENCE_PUBLIC_BASE_URL=http://192.168.10.104:8090
+INFERENCE_ALLOWED_CIDRS=127.0.0.1/32,::1/128,<approved-cidr>
+INFERENCE_PUBLIC_BASE_URL=http://<inference-host>:8090
 INFERENCE_HOST=0.0.0.0
 INFERENCE_PORT=8090
 VIDEO_ALLOW_RESOLUTION_FALLBACK=1
 IMAGE_COMFYUI_BASE_URL=http://127.0.0.1:8190
 VIDEO_COMFYUI_BASE_URL=http://127.0.0.1:8189
+MUSIC_COMFYUI_BASE_URL=http://127.0.0.1:8191
 IMAGE_WORKERS=1
 VIDEO_WORKERS=1
+MUSIC_WORKERS=1
+MUSIC_POLL_INTERVAL_SECONDS=5
+MUSIC_TASK_TIMEOUT_SECONDS=5400
+MUSIC_REQUEST_TIMEOUT_SECONDS=120
 ```
+
+首次安装的 Music3 地址写成 loopback。已有部署把 `MUSIC_COMFYUI_BASE_URL` 指到实际的 Music3 ComfyUI，不要把该地址写进 Git。
 
 `H3_MINIMAX_API_KEY` 可以不设置。如果两个密钥变量都有值，运行中的只有 `INFERENCE_API_KEY`。
 
 4. `chmod 600 .env` 后执行 `bash scripts/start.sh`。
 5. 用 `bash scripts/status.sh` 和 `journalctl` 或 `data/logs/inference.log` 查看日志。
 6. 先调用 `/healthz`、`/v1/health`、`/v2/health`。确认 `studio_dependency` 为 `false`。
-7. 在维护窗口对 1024、2048、T2V、I2V、FLF 各做一次真实生成，并核对图片像素和视频实际分辨率仍是 `608x352`。2026-11-13 已在 `http://192.168.10.104:8090` 完成，结论为 PASS，记录见 [104 远程真实验收](../reports/104-remote-acceptance-2026-11-13.md)。视频实测仍是 `608x352`。
-8. 五种真实生成已经通过。V1 仍然不停止、不替换 8089。停止旧服务不属于本仓库脚本的行为。
+7. 在维护窗口核对图片像素和视频实际分辨率。2026-11-13 的五种生成记录见 [104 远程真实验收](../reports/104-remote-acceptance-2026-11-13.md)。2026-12-01 重跑的是 1024、T2V 和 Music3 15 秒。
+8. 不要恢复 8089。本仓库脚本也不停止 8088 和 ComfyUI。
 
 ## 密钥、CIDR、启动和日志
 
@@ -51,7 +61,7 @@ VIDEO_WORKERS=1
 ```dotenv
 INFERENCE_HOST=0.0.0.0
 INFERENCE_PORT=8090
-INFERENCE_ALLOWED_CIDRS=127.0.0.1/32,::1/128,192.168.10.0/24
+INFERENCE_ALLOWED_CIDRS=127.0.0.1/32,::1/128,<approved-cidr>
 ```
 
 空的 CIDR 会拒绝所有来源。不要用旧变量 `H3_ALLOWED_CIDRS`。
@@ -65,7 +75,24 @@ tail -n 80 data/logs/inference.log
 bash scripts/stop.sh
 ```
 
-重启就是先 `stop.sh` 再 `start.sh`。停止脚本只向本目录 pid 文件中的 inference API 发送 `SIGTERM`。超时后它不会发送 `SIGKILL`，也不会清理 8089、8189 或 8190。
+`scripts/start.sh` 只适用于 `.venv` 首次安装。104 上已有的 Conda 部署按下面的方式启动。启动前先确认没有旧 API 进程，并且 8090 没有被别的进程占用。不要停止 8088 和三个 ComfyUI。
+
+```bash
+conda activate multimodal-inference-api
+cd ~/ai-services/multimodal-inference-api
+mkdir -p data/logs
+nohup "$CONDA_PREFIX/bin/python" -m inference.runtime \
+  >> data/logs/inference.log 2>&1 &
+echo $! > data/inference.pid
+```
+
+重启就是先停掉本 API，再按同一种解释器启动。`.venv` 安装使用 `scripts/stop.sh` 后 `scripts/start.sh`。Conda 安装只向本目录 pid 文件里的本服务发送 `SIGTERM`，不发送 `SIGKILL`，也不清理 8088、8189、8190 或 8191。
+
+## Music3
+
+Music3 已经接入，并由 `MUSIC_COMFYUI_BASE_URL` 指向独立的 ComfyUI。2026-12-01 验收了 `max_duration=15` 的真实 MP3。参数允许到 360 秒，这一档没有真实生成。默认任务超时是 5400 秒。15 秒样本的轮询观察约 360 秒；按这个比例，最大时长可能超过当前超时。不要把 5400 秒写成最大时长的容量保证。
+
+已有部署的 Music3 地址留在该目录的 `.env`，不要提交。不要为了 Music3 停止 ComfyUI。
 
 ## 备份和恢复
 
@@ -93,9 +120,9 @@ bash scripts/start.sh
 1. 确认没有未完成任务。
 2. 按上一节备份。
 3. `bash scripts/stop.sh`。
-4. 检出要发布或要退回的提交。V1.0.0 标签还没有创建，不要提前执行 `git checkout v1.0.0`。
-5. `bash scripts/install.sh`。它不覆盖 `.env`，不安装模型，不重启 ComfyUI。
-6. 确认 `INFERENCE_PORT` 仍是 8090，然后 `bash scripts/start.sh`。
+4. 检出要发布或要退回的提交。`v1.1.0` 包含 Music3。`v1.0.0` 不包含 Music3。104 上已验收运行的代码是 `14f8637`，正式标签还需要单独同步后才会在服务器上运行。
+5. `.venv` 首次安装执行 `bash scripts/install.sh`。它不覆盖 `.env`，不安装模型，不重启 ComfyUI。已有 Conda 部署只更新代码和依赖需要的包，不要改用 `.venv` 启动。
+6. 确认 `INFERENCE_PORT` 仍是 8090，然后用原来的解释器启动。`.venv` 安装用 `bash scripts/start.sh`。
 7. 检查 `/healthz`、带密钥的 `/v1/health` 和 `/v2/health`。
 
 回退使用同一步骤，把第 4 步换成上一个已批准的提交，并在需要时恢复对应备份。不要用回退命令停止其他服务。
@@ -127,4 +154,4 @@ journalctl --user -u multimodal-inference-api.service -n 80 --no-pager
 bash scripts/stop.sh
 ```
 
-或 `systemctl --user stop multimodal-inference-api.service`。这只停止本服务。已有的 8089 服务如果没有被别的操作停掉，会继续提供旧协议。版本回退用上面的“升级和回退”，不是只停进程。
+或 `systemctl --user stop multimodal-inference-api.service`。这只停止使用该单元的本服务。8089 已下线。版本回退用上面的“升级和回退”，不是只停进程。Conda 部署如果没有启用这个单元，就按 pid 文件停止，不要改成 systemd。

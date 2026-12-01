@@ -12,6 +12,7 @@ from inference.api.files import image_router as image_files_router
 from inference.api.files import video_router as video_files_router
 from inference.api.health import router as health_router
 from inference.api.images import router as images_router
+from inference.api.music import router as music_router
 from inference.api.responses import install_error_handlers
 from inference.api.video_minimax import router as video_router
 from inference.auth.middleware import install_auth
@@ -51,7 +52,7 @@ def create_app(settings: Settings, registry: Registry | None = None, *, start_wo
         threads = start_workers(settings, registry, stop) if start_workers_enabled else []
         app.state.stop = stop
         logger.info(
-            "service started key_source=%s legacy_key_ignored=%s fallback_source=%s fallback=%s host=%s port=%s workers=%s/%s",
+            "service started key_source=%s legacy_key_ignored=%s fallback_source=%s fallback=%s host=%s port=%s workers=%s/%s/%s",
             settings.api_key_source,
             settings.ignored_legacy_api_key,
             settings.resolution_fallback_source,
@@ -60,6 +61,7 @@ def create_app(settings: Settings, registry: Registry | None = None, *, start_wo
             settings.port,
             settings.image_workers,
             settings.video_workers,
+            settings.music_workers,
         )
         if settings.ignored_legacy_api_key:
             logger.info("H3_MINIMAX_API_KEY is ignored because INFERENCE_API_KEY is set")
@@ -75,7 +77,7 @@ def create_app(settings: Settings, registry: Registry | None = None, *, start_wo
     app = FastAPI(
         title="Multimodal Inference API",
         version=__version__,
-        description="Local MiniMax H3 image and video inference. Music generation is not implemented.",
+        description="Local MiniMax H3 image and video inference, plus MiniMax Music3 audio.",
         lifespan=lifespan,
     )
     app.state.settings = settings
@@ -85,6 +87,7 @@ def create_app(settings: Settings, registry: Registry | None = None, *, start_wo
     app.include_router(health_router)
     app.include_router(images_router)
     app.include_router(image_files_router)
+    app.include_router(music_router)
     app.include_router(video_router)
     app.include_router(video_files_router)
     return app

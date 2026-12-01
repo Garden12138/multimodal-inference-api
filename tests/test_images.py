@@ -59,6 +59,7 @@ def test_image_success_for_both_sizes_and_download(tmp_path):
             downloaded = stack.client.get(payload["assets"][0]["url"])
             assert downloaded.status_code == 200, downloaded.text
             assert downloaded.headers["content-type"].startswith("image/png")
+            assert downloaded.headers["content-disposition"].startswith("attachment")
             assert downloaded.content == png_bytes(pixels, pixels)
             workflow = stack.image.prompt_calls[0]["json"]["prompt"]
             encoded = json.dumps(workflow)

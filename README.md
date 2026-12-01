@@ -1,10 +1,12 @@
 # Multimodal Inference API
 
-版本 1.0.0。独立的多模态推理 API，提供 MiniMax H3 图片和 MiniMax H3 视频的异步任务接口，直接调用本机 ComfyUI，不依赖 Multimodal Creative Studio。
+独立的多模态推理 API，提供 MiniMax H3 图片、MiniMax H3 视频和 MiniMax Music3 的异步任务接口，直接调用 ComfyUI，不依赖 Multimodal Creative Studio。
 
-音乐生成只保留 Provider 扩展位，没有实现，也没有对应路由。
+当前版本是 **v1.1.0**。它在已发布的 v1.0.0 图片和视频接口上增加 MiniMax Music3，请求字段保持兼容。
 
-V1 端口是 8090。本机开发绑定 `127.0.0.1`，104 对内网服务时绑定 `0.0.0.0`。8089 留给现有旧服务，本版本拒绝绑定它，也不会迁移它。图片 ComfyUI 是 8190，视频 ComfyUI 是 8189。这两个进程不由本仓库的脚本停止。
+图片 1024、视频文生和 Music3 15 秒已在 2026-12-01 完成真实环境技术验收，结论 PASS。记录见 [104 Music3 验收](docs/reports/104-music3-acceptance-2026-12-01.md)。360 秒只是 Music3 参数上限，这次没有做真实生成。
+
+API 端口是 8090，代码拒绝绑定 8089。本机开发绑定 `127.0.0.1`。部署地址、CIDR 和三个 ComfyUI 地址由该环境的配置决定。本仓库脚本不停止 ComfyUI。
 
 ## 本地运行
 
@@ -15,7 +17,9 @@ bash scripts/status.sh
 bash scripts/stop.sh
 ```
 
-开发监听地址是 `127.0.0.1:8090`。本版本拒绝绑定 `8089`，也不会停止或修改 `8189`、`8190` 上的 ComfyUI。
+上面的脚本给本机 `.venv` 使用。104 上已经在跑的服务使用 Conda 环境，不走这套 `.venv` 启动。区别见 [104 部署说明](docs/deployment/server-104.md) 和 [本地开发](docs/deployment/local-development.md)。
+
+开发监听地址是 `127.0.0.1:8090`。本版本拒绝绑定 `8089`。旧的 8089 服务已经下线，不要恢复。本仓库脚本也不停止 ComfyUI。
 
 配置见 `.env.example`。密钥优先级：
 
@@ -32,7 +36,7 @@ bash scripts/stop.sh
 .venv/bin/python -m pytest
 ```
 
-测试使用 Mock ComfyUI，不代表真实 GPU 推理成功。
+测试使用 Mock ComfyUI。它验证协议和任务状态，不代替 2026-12-01 的真实样本验收。
 
 ## 文档
 
@@ -46,5 +50,7 @@ bash scripts/stop.sh
 - [104 远程真实验收](docs/reports/104-remote-acceptance-2026-11-13.md)
 - [104 运维验收](docs/reports/104-operations-acceptance-2026-11-13.md)
 - [V1 发布验收](docs/reports/v1-release-acceptance.md)
+- [104 Music3 验收](docs/reports/104-music3-acceptance-2026-12-01.md)
+- [v1.1.0 发布说明](docs/reports/v1.1.0-release-notes.md)
 
-Mock 测试通过不等于 104 真实推理通过。发布状态见 V1 发布验收。API 运维验收结论是 `READY_FOR_V1_PRODUCTION`。8089 仍未切换，`v1.0.0` 标签尚未创建。
+`v1.0.0` 已在 2026-11-13 发布，不包含 Music3。v1.1.0 是当前正式版本。104 上已验收的运行代码仍是 `14f8637`，本次发布提交还没有部署到服务器。

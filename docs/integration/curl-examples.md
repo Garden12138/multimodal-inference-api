@@ -7,7 +7,7 @@ export INFERENCE_API_KEY='替换为 .env 中的密钥'
 export BASE='http://127.0.0.1:8090'
 ```
 
-104 上把 `BASE` 换成 `http://192.168.10.104:8090`。不要把 `BASE` 指到现有的 8089 服务并期望它是本仓库的实现。V1 不迁移 8089。
+部署环境把 `BASE` 换成该环境配置的服务地址。不要把 `BASE` 指到已下线的 8089。本服务使用 8090。
 
 ## 健康检查
 
@@ -70,5 +70,28 @@ PY
 ```
 
 视频 `content.url` 是绝对地址，并且只在 `succeeded` 时出现。
+
+## 音乐
+
+创建只表示入队。`max_duration` 是最大生成时长，范围 0.04 到 360.0，模型可以提前结束。实际长度以 MP3 为准。真实 GPU 生成不在这些示例的执行范围内。
+
+```bash
+curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
+  -H "Authorization: Bearer $INFERENCE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"model":"MiniMax-Music3","caption":"A cinematic orchestral soundtrack with emotional piano and strings","lyrics":"","max_duration":60.0,"seed":123456}'
+```
+
+轮询到 `succeeded` 后再下载。`assets[0].url` 是相对路径，响应应为 `audio/mpeg`。
+
+```bash
+TASK_ID="$(python3 -c 'import json; print(json.load(open("/tmp/music-task.json"))["task_id"])')"
+curl -sS "$BASE/v1/music/generations/$TASK_ID" \
+  -H "Authorization: Bearer $INFERENCE_API_KEY" | tee /tmp/music-status.json
+URL="$(python3 -c 'import json; print(json.load(open("/tmp/music-status.json"))["assets"][0]["url"])')"
+curl -sS -L "$BASE$URL" -o /tmp/music.mp3
+```
+
+`needs_review` 时不要用同一输入自动再创建一次。任务默认最多等待 `MUSIC_TASK_TIMEOUT_SECONDS`，示例值是 5400 秒。
 
 图生和首末帧的请求体见 [Agent 接入](agent-integration.md)。不要使用远程图片 URL。

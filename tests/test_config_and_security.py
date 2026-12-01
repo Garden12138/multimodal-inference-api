@@ -98,7 +98,14 @@ def test_network_and_path_guards(tmp_path):
         assert health.status_code == 200
         assert health.json()["studio_dependency"] is False
         assert health.json()["native_resolution"] == "608x352"
-        assert "not_implemented" == stack.client.get("/v1/health", headers=stack.headers).json()["reserved_providers"]["music"]["status"]
+        health_body = stack.client.get("/v1/health", headers=stack.headers).json()
+        assert health_body["status"] == "ok"
+        assert health_body["providers"]["image"]["status"] == "ok"
+        assert health_body["providers"]["video"]["status"] == "ok"
+        assert health_body["providers"]["music"]["provider"] == "comfyui_minimax_music3"
+        assert health_body["providers"]["music"]["status"] == "ok"
+        assert health_body["providers"]["music"]["workflows"]["t2m"] is True
+        assert "reserved_providers" not in health_body
     finally:
         stack.client.__exit__(None, None, None)
 
@@ -112,6 +119,23 @@ def test_network_and_path_guards(tmp_path):
         except InferenceError:
             continue
         raise AssertionError(f"path escaped data dir: {key}")
+
+
+def test_music_settings_defaults_stay_local():
+    loaded = load_settings({"INFERENCE_API_KEY": API_KEY})
+    assert loaded.port == 8090
+    assert loaded.music_comfy_base_url == "http://127.0.0.1:8191"
+    assert loaded.music_workers == 1
+    assert loaded.music_poll_interval == 5.0
+    assert loaded.music_task_timeout == 5400.0
+    assert loaded.music_request_timeout == 120.0
+    assert loaded.music_workflow.name == "t2m_api.json"
+    try:
+        load_settings({"INFERENCE_API_KEY": API_KEY, "MUSIC_WORKERS": "9"})
+    except ConfigError as exc:
+        assert "MUSIC_WORKERS" in str(exc)
+    else:
+        raise AssertionError("music worker count 9 was accepted")
 
 
 def test_repr_hides_api_key():

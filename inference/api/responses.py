@@ -25,7 +25,7 @@ def install_error_handlers(app) -> None:
         )
 
 
-async def read_json_object(request: Request, limit: int) -> dict:
+async def read_json_object(request: Request, limit: int, *, parse_nonfinite: bool = False) -> dict:
     from inference.errors import ProtocolError
 
     total = 0
@@ -38,7 +38,8 @@ async def read_json_object(request: Request, limit: int) -> dict:
     try:
         import json
 
-        body = json.loads(b"".join(parts))
+        loads_kwargs = {"parse_constant": float} if parse_nonfinite else {}
+        body = json.loads(b"".join(parts), **loads_kwargs)
     except (ValueError, UnicodeError) as exc:
         raise ProtocolError("BAD_JSON", "Malformed JSON", 400) from exc
     if not isinstance(body, dict):

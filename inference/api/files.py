@@ -18,6 +18,7 @@ image_router = APIRouter(prefix="/v1")
 video_router = APIRouter(prefix="/v2")
 HEX_ID = re.compile(r"^[0-9a-f]{32}$")
 IMAGE_MIME = {"image/png", "image/jpeg", "image/webp"}
+AUDIO_MIME = {"audio/mpeg"}
 VIDEO_MIME = {"video/mp4", "video/webm", "video/x-matroska"}
 
 
@@ -35,7 +36,13 @@ def download_asset(asset_id: str, request: Request, expires: int | None = None, 
         message = "下载链接无效或已过期。" if status == 403 else "需要 API Key 或有效签名。"
         raise InferenceError(code, message, status)
     asset = get_asset(settings, asset_id)
-    if asset is None or asset.media_type != "image" or asset.mime_type not in IMAGE_MIME:
+    if asset is None:
+        raise InferenceError("NOT_FOUND", "文件不存在。", 404)
+    if asset.media_type == "image" and asset.mime_type in IMAGE_MIME:
+        disposition = "attachment"
+    elif asset.media_type == "audio" and asset.mime_type in AUDIO_MIME:
+        disposition = "inline"
+    else:
         raise InferenceError("NOT_FOUND", "文件不存在。", 404)
     path = read_verified(settings, asset.storage_key, asset.sha256)
     filename = safe_download_name(asset.filename, f"{asset.id}.bin")
@@ -43,7 +50,7 @@ def download_asset(asset_id: str, request: Request, expires: int | None = None, 
         path,
         media_type=asset.mime_type,
         filename=filename,
-        content_disposition_type="attachment",
+        content_disposition_type=disposition,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 

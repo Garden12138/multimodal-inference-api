@@ -1,4 +1,4 @@
-"""Provider contract shared by image, video, and future engines such as music."""
+"""Provider contract shared by image, video, and audio engines."""
 
 from __future__ import annotations
 
@@ -56,23 +56,3 @@ class Provider:
 
     def fetch_assets(self, provider_task_id: str, task: TaskInput) -> list[ProviderAsset]:
         raise NotImplementedError
-
-
-class ReservedMusicProvider(Provider):
-    """Extension point only. V1 has no music route and does not call a model."""
-
-    provider_id = "music_reserved"
-    supported_media_types = ("audio",)
-    supported_modes = ()
-
-    def health(self) -> dict:
-        return {"provider": self.provider_id, "status": "not_implemented"}
-
-    def submit(self, task: TaskInput) -> ProviderSubmission:
-        raise NotImplementedError("Music generation is not implemented")
-
-    def poll(self, provider_task_id: str) -> ProviderTaskStatus:
-        raise NotImplementedError("Music generation is not implemented")
-
-    def fetch_assets(self, provider_task_id: str, task: TaskInput) -> list[ProviderAsset]:
-        raise NotImplementedError("Music generation is not implemented")

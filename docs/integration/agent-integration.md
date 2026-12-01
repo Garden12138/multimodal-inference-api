@@ -1,6 +1,6 @@
 # Agent 接入
 
-本服务是 V1.0.0，可以直接被没有 Studio 账号的 Agent 调用。示例里的地址是本机 `8090`。104 上的 V1 地址是 `http://192.168.10.104:8090`。密钥从环境变量读取，不要写进仓库。
+本服务可以直接被没有 Studio 账号的 Agent 调用。示例地址使用本机 `8090`。部署环境把 `BASE` 设成该环境配置的服务地址，不要写死进仓库，也不要指向已下线的 8089。密钥从环境变量读取。
 
 契约和错误码以 [API 契约](../spec/03-api-contract.md) 为准。图片状态使用 `error.code`。视频失败对外仍是 `local_generation_failed`，`needs_review` 对外是 `submission_uncertain` 并带 `attention_required`。内部的 `submitting` 在视频查询里显示为 `running`。
 
@@ -11,7 +11,7 @@ export BASE='http://127.0.0.1:8090'
 
 视频示例要求服务端 `VIDEO_ALLOW_RESOLUTION_FALLBACK=1`。查询结果中的 `resolution` 应为 `608x352`，不要把它当成 768P 播放画质。
 
-下面的 Python 使用 `requests`。创建任务成功只表示已入队。生成完成以查询状态为准。`needs_review` 时不要自动用同一输入再创建一次。
+下面的 Python 使用 `requests`。创建任务成功只表示已入队。生成完成以查询状态为准。`needs_review` 时不要自动用同一输入再创建一次。音乐同样是异步任务。15 秒上限的真实样本已在 2026-12-01 通过；360 秒仍只是参数上限。
 
 ## API Key
 
@@ -182,9 +182,48 @@ content = [
 
 `image_item` 与上一节相同。curl 同样先写成 JSON 文件再 `--data-binary`。
 
+## 音乐
+
+`model` 必须是 `MiniMax-Music3`。`caption` 不能为空。`lyrics` 可以省略，省略后是空字符串。`max_duration` 必填，是 0.04 到 360.0 之间的有限数值，整数和小数都可以。它表示最大生成时长，模型可以提前结束；成片长度要看下载后的 MP3。ComfyUI 节点默认 120 秒，但请求里不能省略这个字段。`seed` 可以省略；省略时服务生成整数并在响应里返回。传入时必须是 0 到 18446744073709551615 的 JSON 整数，不要用浮点数。JavaScript 超过 `9007199254740991` 会丢精度。不要传 `cfg_scale`、采样器或输出格式，这些由已验证工作流固定。
+
+创建返回 HTTP 202 和 `status=queued`。之后轮询，不要把 202 当成 MP3 已经生成。
+
+```bash
+curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
+  -H "Authorization: Bearer $INFERENCE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"model":"MiniMax-Music3","caption":"A cinematic orchestral soundtrack with emotional piano and strings","lyrics":"","max_duration":60.0,"seed":123456}'
+```
+
+```python
+import os
+import requests
+
+base = os.environ["BASE"]
+headers = {"Authorization": "Bearer " + os.environ["INFERENCE_API_KEY"]}
+response = requests.post(
+    base + "/v1/music/generations",
+    headers=headers,
+    json={
+        "model": "MiniMax-Music3",
+        "caption": "A cinematic orchestral soundtrack with emotional piano and strings",
+        "lyrics": "",
+        "max_duration": 60.0,
+        "seed": 123456,
+    },
+    timeout=30,
+)
+response.raise_for_status()
+print(response.status_code, response.json())
+```
+
+音乐默认任务超时是 5400 秒。超时后状态是 `failed`，`error.code` 是 `PROVIDER_TIMEOUT`，服务不会重新提交。`needs_review` 表示不能确认 ComfyUI 是否已经接受任务，同样不要自动再创建一次。历史耗时出现过约 366 秒和 24 分 45 秒，不是承诺的完成时间。
+
+104 上的 Music3 ComfyUI 计划指向 Andy `192.168.10.35:8191`。本次本地开发没有改 104 的环境，也没有做真实 GPU 生成。
+
 ## 轮询
 
-图片和视频都要轮询到终态。视频的 `submitting` 会显示成 `running`。
+图片、视频和音乐都要轮询到终态。视频的 `submitting` 会显示成 `running`。音乐查询保持内部状态原样，包括 `submitting`。
 
 ```python
 import os
@@ -212,17 +251,27 @@ def wait_video(task_id, timeout=3600):
             return body
         time.sleep(5)
     raise TimeoutError(task_id)
+
+def wait_music(task_id, timeout=5400):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        body = requests.get(base + "/v1/music/generations/" + task_id, headers=headers, timeout=30).json()
+        if body["status"] in {"succeeded", "failed", "needs_review"}:
+            return body
+        time.sleep(5)
+    raise TimeoutError(task_id)
 ```
 
 ```bash
 TASK_ID='替换为 task_id'
 curl -sS "$BASE/v1/images/generations/$TASK_ID" -H "Authorization: Bearer $INFERENCE_API_KEY"
 curl -sS "$BASE/v2/query/video_generation/$TASK_ID" -H "Authorization: Bearer $INFERENCE_API_KEY"
+curl -sS "$BASE/v1/music/generations/$TASK_ID" -H "Authorization: Bearer $INFERENCE_API_KEY"
 ```
 
 ## 下载
 
-图片 URL 是相对路径，视频 URL 是绝对路径。
+图片和 MP3 的 URL 是相对路径，视频 URL 是绝对路径。
 
 ```python
 import os
@@ -244,13 +293,23 @@ def download_video(video_task, target):
     response = requests.get(video_task["content"]["url"], timeout=180)
     response.raise_for_status()
     open(target, "wb").write(response.content)
+
+def download_music(music_body, target):
+    asset = music_body["assets"][0]
+    response = requests.get(urljoin(base + "/", asset["url"].lstrip("/")), timeout=180)
+    response.raise_for_status()
+    open(target, "wb").write(response.content)
+    return asset["sha256"]
 ```
 
-视频签名链接不需要 Bearer。图片签名链接同样可以不带 Bearer；带 Bearer 也可以下载。
+视频签名链接不需要 Bearer，而且是绝对地址。图片和 MP3 的签名链接是相对路径，同样可以不带 Bearer；带 Bearer 也可以下载。MP3 的响应类型是 `audio/mpeg`，`Content-Disposition` 是 `inline`，浏览器可以直接播放。下载前服务会核对 SHA-256。
+
+绝对地址里的 Host 不参与签名。下载请求的来源 IP 必须在 CIDR 白名单内。来源不被允许时返回 403，已成功的任务不用重新生成。在同一台 API 上保留 path、query 和 signature，改用已允许的地址即可。
 
 ```bash
 curl -sS -L "$BASE/v1/files/<asset_id>?expires=<expires>&signature=<signature>" -o image.png
+curl -sS -L "$BASE/v1/files/<asset_id>?expires=<expires>&signature=<signature>" -o music.mp3
 curl -sS -L "http://127.0.0.1:8090/v2/files/<task_id>?expires=<expires>&signature=<signature>" -o video.mp4
 ```
 
-使用查询接口返回的 URL，不要自己拼 ComfyUI 的 `/view` 地址。
+使用查询接口返回的 URL，不要自己拼 ComfyUI 的 `/view` 地址，也不要向调用方返回 ComfyUI 磁盘路径。

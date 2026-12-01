@@ -48,8 +48,8 @@ jobs:
 
           from inference.workflows.manifest import WORKFLOW_SHA256
 
-          if len(WORKFLOW_SHA256) != 5:
-              raise SystemExit(f"expected 5 workflows, found {len(WORKFLOW_SHA256)}")
+          if len(WORKFLOW_SHA256) != 6:
+              raise SystemExit(f"expected 6 workflows, found {len(WORKFLOW_SHA256)}")
           for relative, digest in WORKFLOW_SHA256.items():
               raw = Path("workflows", relative).read_bytes()
               json.loads(raw)

@@ -144,7 +144,9 @@ Authorization: Bearer <INFERENCE_API_KEY>
 
 下载仍走 `GET /v1/files/{asset_id}`。MP3 的 `Content-Type` 是 `audio/mpeg`，`Content-Disposition` 是 `inline`。图片仍是 `attachment`。Bearer 或未过期签名都可以下载。服务先核对数据库记录和 SHA-256，再返回字节。响应里没有 ComfyUI 路径。超过音频大小上限时任务直接 `failed`，错误码是 `OUTPUT_TOO_LARGE`，不会反复下载。图片和视频原来的 `ASSET_STORAGE_FAILED` 重试不变。
 
-音乐默认任务超时是 `MUSIC_TASK_TIMEOUT_SECONDS=5400`。超时记为 `failed`，错误码 `PROVIDER_TIMEOUT`。这和 `needs_review` 不是同一种结果。Mock 测试通过不等于 Andy 上的真实生成通过。
+音乐默认任务超时是 `MUSIC_TASK_TIMEOUT_SECONDS=5400`。超时记为 `failed`，错误码 `PROVIDER_TIMEOUT`。这和 `needs_review` 不是同一种结果。2026-12-01 只真实生成了 `max_duration=15` 的样本，轮询观察约 360 秒，成片约 15.02 秒。360 秒是参数上限，没有真实生成记录。当前 5400 秒超时不能据此承诺覆盖最大时长。
+
+图片和 MP3 的 `url` 是相对路径。视频 `content.url` 是绝对地址。两者的签名都不包含 Host。使用绝对地址时，来源仍受 CIDR 限制。
 
 `GET /v1/health` 增加 `providers.music`。音乐 ComfyUI 不可达时，该对象为 `unreachable` 或 `degraded`，图片和视频对象保持各自结果，`/healthz` 仍只表示进程存活。
 

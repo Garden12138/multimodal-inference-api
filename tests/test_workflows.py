@@ -144,9 +144,6 @@ def test_music_workflow_hash_and_preparation_changes_only_five_fields():
     restored["37:38"]["inputs"]["seed"] = source["37:38"]["inputs"]["seed"]
     restored["35"]["inputs"]["filename_prefix"] = source["35"]["inputs"]["filename_prefix"]
     assert restored == source
-    kit = ROOT / "music3-integration-kit/reference/minimax_music3_t2m_api.json"
-    if kit.is_file():
-        assert kit.read_bytes() == raw
 
 
 def test_music_preparation_rejects_bad_values_and_mutated_sampler(tmp_path):

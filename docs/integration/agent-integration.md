@@ -1,6 +1,6 @@
 # Agent 接入
 
-本服务是 V1.0.0，可以直接被没有 Studio 账号的 Agent 调用。示例里的地址是本机 `8090`。104 上的 V1 地址是 `http://192.168.10.104:8090`。密钥从环境变量读取，不要写进仓库。
+本服务可以直接被没有 Studio 账号的 Agent 调用。示例地址使用本机 `8090`。部署环境把 `BASE` 设成该环境配置的服务地址，不要写死进仓库，也不要指向已下线的 8089。密钥从环境变量读取。
 
 契约和错误码以 [API 契约](../spec/03-api-contract.md) 为准。图片状态使用 `error.code`。视频失败对外仍是 `local_generation_failed`，`needs_review` 对外是 `submission_uncertain` 并带 `attention_required`。内部的 `submitting` 在视频查询里显示为 `running`。
 
@@ -11,7 +11,7 @@ export BASE='http://127.0.0.1:8090'
 
 视频示例要求服务端 `VIDEO_ALLOW_RESOLUTION_FALLBACK=1`。查询结果中的 `resolution` 应为 `608x352`，不要把它当成 768P 播放画质。
 
-下面的 Python 使用 `requests`。创建任务成功只表示已入队。生成完成以查询状态为准。`needs_review` 时不要自动用同一输入再创建一次。音乐同样是异步任务，Mock 测试通过不等于 Andy 上的真实 MP3 已经生成。
+下面的 Python 使用 `requests`。创建任务成功只表示已入队。生成完成以查询状态为准。`needs_review` 时不要自动用同一输入再创建一次。音乐同样是异步任务。15 秒上限的真实样本已在 2026-12-01 通过；360 秒仍只是参数上限。
 
 ## API Key
 
@@ -302,7 +302,9 @@ def download_music(music_body, target):
     return asset["sha256"]
 ```
 
-视频签名链接不需要 Bearer。图片和 MP3 的签名链接同样可以不带 Bearer；带 Bearer 也可以下载。MP3 的响应类型是 `audio/mpeg`，`Content-Disposition` 是 `inline`。下载前服务会核对 SHA-256。
+视频签名链接不需要 Bearer，而且是绝对地址。图片和 MP3 的签名链接是相对路径，同样可以不带 Bearer；带 Bearer 也可以下载。MP3 的响应类型是 `audio/mpeg`，`Content-Disposition` 是 `inline`，浏览器可以直接播放。下载前服务会核对 SHA-256。
+
+绝对地址里的 Host 不参与签名。下载请求的来源 IP 必须在 CIDR 白名单内。来源不被允许时返回 403，已成功的任务不用重新生成。在同一台 API 上保留 path、query 和 signature，改用已允许的地址即可。
 
 ```bash
 curl -sS -L "$BASE/v1/files/<asset_id>?expires=<expires>&signature=<signature>" -o image.png

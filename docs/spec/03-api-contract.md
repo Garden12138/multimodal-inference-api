@@ -78,7 +78,9 @@ Authorization: Bearer <INFERENCE_API_KEY>
 
 ## 音乐
 
-创建是异步的。HTTP 202 只表示任务已入队。
+创建是异步的。HTTP 202 只表示任务已入队。Studio 时长字段、冲突规则和实际时长语义以 [Music3 时长 API 契约](../reports/music3-duration-api-contract-v1.md) 为准。
+
+旧客户端可以继续只传 `max_duration`：
 
 ```json
 {
@@ -90,21 +92,38 @@ Authorization: Bearer <INFERENCE_API_KEY>
 }
 ```
 
+完整歌曲客户端传模式和整数秒，不必再传 `max_duration`：
+
+```json
+{
+  "model": "MiniMax-Music3",
+  "caption": "A cinematic orchestral soundtrack with emotional piano and strings",
+  "lyrics": "",
+  "duration_mode": "full_song",
+  "target_duration_seconds": 240,
+  "seed": 123456
+}
+```
+
 | 字段 | 规则 |
 |---|---|
 | `model` | 必须是 `MiniMax-Music3` |
 | `caption` | 必填，去掉首尾空白后不能为空 |
 | `lyrics` | 可选字符串，缺省为空字符串 |
-| `max_duration` | 必填有限数值，int 或 float 都可以。范围 0.04 到 360.0。ComfyUI 节点默认是 120.0，但请求里仍然必须提供这个字段 |
+| `max_duration` | 不传新时长字段时必填。有限数值，int 或 float 都可以，范围 0.04 到 360.0。不能是字符串或布尔值 |
+| `duration_mode` | 可选，`clip` 或 `full_song`。必须和 `target_duration_seconds` 一起出现 |
+| `target_duration_seconds` | 可选 JSON 整数。`clip` 为 15、30、60。`full_song` 为 180 到 300，含边界 |
 | `seed` | 可选整数，范围 0 到 18446744073709551615。省略时服务生成一个 63 位随机数，并在响应里返回 |
 
-`max_duration` 是本次生成允许的最大时长。模型可以提前结束。360 秒是生成预算上限，不是保证的成片长度。实际长度以下载后的 MP3 为准。0.04 是 ComfyUI 界面步进，接口不要求时长必须是 0.04 的整数倍。节点内部仍按 `round(max_duration * 25)` 计算帧数，上限 9000 帧。
+`max_duration` 是本次生成允许的最大时长。模型可以提前结束。360 秒是节点预算上限，不是保证的成片长度。`duration_mode=clip` 的 15、30、60 分别映射为 `max_duration` 15.0、30.0、60.0。`full_song` 的目标秒数原样映射为同值浮点 `max_duration`，不会一律改成 300。实际长度是查询结果里的 `actual_duration_seconds`，从 MP3 帧头读取；读不到则为 null，任务仍可成功。0.04 是 ComfyUI 界面步进，接口不要求时长必须是 0.04 的整数倍。节点内部仍按 `round(max_duration * 25)` 计算帧数，上限 9000 帧。
 
-`seed` 必须用 JSON 整数传递，不能用浮点数。JavaScript 的安全整数只到 `9007199254740991`，更大的 seed 会在这类客户端里丢精度。
+新旧时长字段同时出现且归一化后不一致时返回 422，错误信息包含“冲突”。只传其中一个新字段也返回 422。
+
+`seed` 必须用 JSON 整数传递，不能用浮点数。JavaScript 的安全整数只到 `9007199254740991`，更大的 seed 会在这类客户端里丢精度。`target_duration_seconds` 也必须是 JSON 整数，180 到 300 都在安全整数范围内。
 
 未知字段、错误 JSON、非对象 JSON 按图片接口的错误体拒绝。请求体受 `max_body_bytes` 限制，默认 36 MiB。V1 不接受调用方修改 `cfg_scale`、`top_k`、采样器、步数、解码参数或输出格式。
 
-创建响应：
+只传 `max_duration=60` 时，服务把它标成 clip。创建响应：
 
 ```json
 {
@@ -112,11 +131,13 @@ Authorization: Bearer <INFERENCE_API_KEY>
   "model": "MiniMax-Music3",
   "status": "queued",
   "max_duration": 60.0,
-  "seed": 123456
+  "seed": 123456,
+  "duration_mode": "clip",
+  "target_duration_seconds": 60
 }
 ```
 
-响应里的 `max_duration` 统一为浮点数。`seed` 保持整数，供省略 seed 的调用方复现这次请求。
+响应里的 `max_duration` 统一为浮点数。`seed` 保持整数，供省略 seed 的调用方复现这次请求。创建响应没有 `actual_duration_seconds`。
 
 查询响应在成功时：
 
@@ -125,8 +146,11 @@ Authorization: Bearer <INFERENCE_API_KEY>
   "task_id": "<32 hex>",
   "model": "MiniMax-Music3",
   "status": "succeeded",
-  "max_duration": 60.0,
+  "max_duration": 240.0,
   "seed": 123456,
+  "duration_mode": "full_song",
+  "target_duration_seconds": 240,
+  "actual_duration_seconds": 231.48,
   "assets": [
     {
       "asset_id": "<32 hex>",
@@ -140,11 +164,13 @@ Authorization: Bearer <INFERENCE_API_KEY>
 }
 ```
 
+上面的 `231.48` 只说明字段形态。服务不会把目标时长抄进 `actual_duration_seconds`，真实秒数必须来自 MP3。
+
 状态与图片相同：`queued`、`submitting`、`running`、`succeeded`、`failed`、`needs_review`。失败和 `needs_review` 带 `error.code` 与 `error.message`。`needs_review` 同时带 `attention_required: true`。服务不会自动重交一次结果不确定的任务。
 
 下载仍走 `GET /v1/files/{asset_id}`。MP3 的 `Content-Type` 是 `audio/mpeg`，`Content-Disposition` 是 `inline`。图片仍是 `attachment`。Bearer 或未过期签名都可以下载。服务先核对数据库记录和 SHA-256，再返回字节。响应里没有 ComfyUI 路径。超过音频大小上限时任务直接 `failed`，错误码是 `OUTPUT_TOO_LARGE`，不会反复下载。图片和视频原来的 `ASSET_STORAGE_FAILED` 重试不变。
 
-音乐默认任务超时是 `MUSIC_TASK_TIMEOUT_SECONDS=5400`。超时记为 `failed`，错误码 `PROVIDER_TIMEOUT`。这和 `needs_review` 不是同一种结果。2026-12-01 只真实生成了 `max_duration=15` 的样本，轮询观察约 360 秒，成片约 15.02 秒。360 秒是参数上限，没有真实生成记录。当前 5400 秒超时不能据此承诺覆盖最大时长。
+音乐默认任务超时是 `MUSIC_TASK_TIMEOUT_SECONDS=14400`。图片仍是 1800 秒，视频仍是 3600 秒。超时记为 `failed`，错误码 `PROVIDER_TIMEOUT`。这和 `needs_review` 不是同一种结果。2026-12-01 只真实生成了 `max_duration=15` 的样本，轮询观察约 360 秒，成片约 15.02 秒。180、240、300 秒还没有真实 GPU 记录。14400 秒不是完成时间承诺。
 
 图片和 MP3 的 `url` 是相对路径。视频 `content.url` 是绝对地址。两者的签名都不包含 Host。使用绝对地址时，来源仍受 CIDR 限制。
 

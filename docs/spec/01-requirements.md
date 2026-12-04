@@ -6,7 +6,7 @@ V1 建立一个不依赖 Studio 的推理 API，供 Studio 和其他 Agent 调�
 
 - `MiniMax-H3-Image`：`1024x1024` 与 `2048x2048`
 - `MiniMax-H3` 视频：文生视频、首帧图生视频、首末帧视频
-- `MiniMax-Music3`：异步文生音乐，结果为 MP3。15 秒上限已有真实样本；360 秒上限尚未真实生成
+- `MiniMax-Music3`：异步文生音乐，结果为 MP3。15 秒上限已有真实样本；360 秒上限尚未真实生成。clip 与 180–300 秒完整歌曲的请求契约见 [Music3 时长 API 契约](../reports/music3-duration-api-contract-v1.md)，这几档还没有真实 GPU 验收
 - 独立 SQLite 任务和素材记录
 - 图片、视频、音频 Worker 分开，默认各 1 个
 - API Key、CIDR、HMAC 下载链接

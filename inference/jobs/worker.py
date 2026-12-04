@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+from inference.assets.mp3_duration import read_mp3_duration_seconds
 from inference.assets.storage import remove_key, resolve_key, save_bytes
 from inference.config import Settings
 from inference.db.models import TERMINAL_STATES, Task
@@ -167,6 +168,7 @@ def _complete(settings: Settings, provider: Provider, task: Task) -> bool:
             return False
         mark_terminal(settings, task.id, "failed", exc.code, exc.message)
         return True
+    extra_params = _audio_duration_params(task, fetched)
     saved: list[str] = []
     rows = []
     try:
@@ -187,13 +189,33 @@ def _complete(settings: Settings, provider: Provider, task: Task) -> bool:
                     "created_at": now,
                 }
             )
-        store_assets_and_succeed(settings, task.id, rows)
+        store_assets_and_succeed(settings, task.id, rows, extra_params=extra_params)
         return True
     except Exception:
         logger.exception("asset persist failed task=%s", task.id)
         for key in saved:
             remove_key(settings, key)
         return False
+
+
+def _audio_duration_params(task: Task, fetched) -> dict | None:
+    """Record measured MP3 length. A probe failure must not change task success or file bytes."""
+    if task.media_type != "audio":
+        return None
+    data = b""
+    for asset in fetched:
+        if asset.media_type == "audio" and isinstance(asset.data, (bytes, bytearray)) and asset.data:
+            data = bytes(asset.data)
+            break
+    try:
+        seconds = read_mp3_duration_seconds(data) if data else None
+    except Exception:
+        logger.warning("mp3 duration unreadable; delivery unchanged task=%s", task.id)
+        seconds = None
+    else:
+        if seconds is None:
+            logger.warning("mp3 duration unreadable; delivery unchanged task=%s", task.id)
+    return {"actual_duration_seconds": seconds}
 
 
 def _task_input(settings: Settings, task: Task) -> TaskInput:

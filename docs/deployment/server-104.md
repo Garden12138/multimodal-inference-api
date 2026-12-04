@@ -38,7 +38,7 @@ IMAGE_WORKERS=1
 VIDEO_WORKERS=1
 MUSIC_WORKERS=1
 MUSIC_POLL_INTERVAL_SECONDS=5
-MUSIC_TASK_TIMEOUT_SECONDS=5400
+MUSIC_TASK_TIMEOUT_SECONDS=14400
 MUSIC_REQUEST_TIMEOUT_SECONDS=120
 ```
 
@@ -90,7 +90,7 @@ echo $! > data/inference.pid
 
 ## Music3
 
-Music3 已经接入，并由 `MUSIC_COMFYUI_BASE_URL` 指向独立的 ComfyUI。2026-12-01 验收了 `max_duration=15` 的真实 MP3。参数允许到 360 秒，这一档没有真实生成。默认任务超时是 5400 秒。15 秒样本的轮询观察约 360 秒；按这个比例，最大时长可能超过当前超时。不要把 5400 秒写成最大时长的容量保证。
+Music3 已经接入，并由 `MUSIC_COMFYUI_BASE_URL` 指向独立的 ComfyUI。2026-12-01 验收了 `max_duration=15` 的真实 MP3。仓库里的音乐任务超时默认值现为 14400 秒；104 还没有按这次变更重新部署。15 秒样本的轮询观察约 360 秒。不要把 14400 秒写成完整歌曲一定能在时限内完成的保证，也不要把目标时长写成实际成片时长。
 
 已有部署的 Music3 地址留在该目录的 `.env`，不要提交。不要为了 Music3 停止 ComfyUI。
 

@@ -127,7 +127,9 @@ def test_music_settings_defaults_stay_local():
     assert loaded.music_comfy_base_url == "http://127.0.0.1:8191"
     assert loaded.music_workers == 1
     assert loaded.music_poll_interval == 5.0
-    assert loaded.music_task_timeout == 5400.0
+    assert loaded.music_task_timeout == 14400.0
+    assert loaded.image_task_timeout == 1800.0
+    assert loaded.video_task_timeout == 3600.0
     assert loaded.music_request_timeout == 120.0
     assert loaded.music_workflow.name == "t2m_api.json"
     try:

@@ -241,7 +241,13 @@ def release_worker(settings: Settings, task_id: str, worker_id: str) -> None:
         )
 
 
-def store_assets_and_succeed(settings: Settings, task_id: str, rows: list[dict]) -> Task:
+def store_assets_and_succeed(
+    settings: Settings,
+    task_id: str,
+    rows: list[dict],
+    *,
+    extra_params: dict | None = None,
+) -> Task:
     with session(settings) as connection:
         with transaction(connection):
             current = get_task_conn(connection, task_id)
@@ -271,15 +277,18 @@ def store_assets_and_succeed(settings: Settings, task_id: str, rows: list[dict])
                             row["created_at"],
                         ),
                     )
-            return update_task_conn(
-                connection,
-                task_id,
-                status="succeeded",
-                finished_at=time.time(),
-                error_code=None,
-                error_message=None,
-                worker_id=None,
-            )
+            values: dict = {
+                "status": "succeeded",
+                "finished_at": time.time(),
+                "error_code": None,
+                "error_message": None,
+                "worker_id": None,
+            }
+            if extra_params is not None:
+                merged = dict(current.params)
+                merged.update(extra_params)
+                values["params"] = merged
+            return update_task_conn(connection, task_id, **values)
 
 
 def reconcile_unfinished(connection, settings: Settings, now: float) -> None:

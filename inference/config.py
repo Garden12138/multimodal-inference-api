@@ -59,7 +59,8 @@ class Settings:
     music_comfy_base_url: str = "http://127.0.0.1:8191"
     music_workers: int = 1
     music_poll_interval: float = 5.0
-    music_task_timeout: float = 5400.0
+    # Ceiling for one Music task. It is not a promise that a 180–300s song finishes in this time.
+    music_task_timeout: float = 14400.0
     music_request_timeout: float = 120.0
     music_workflow: Path = ROOT / "workflows" / "music" / "t2m_api.json"
     max_output_audio_bytes: int = 100 * 1024 * 1024
@@ -140,7 +141,7 @@ def load_settings(environ: dict[str, str] | None = None, *, root: Path | None = 
         music_comfy_base_url=_base_url(env.get("MUSIC_COMFYUI_BASE_URL", "http://127.0.0.1:8191")),
         music_workers=_workers(env, "MUSIC_WORKERS"),
         music_poll_interval=_float_env(env, "MUSIC_POLL_INTERVAL_SECONDS", 5.0),
-        music_task_timeout=_float_env(env, "MUSIC_TASK_TIMEOUT_SECONDS", 5400.0),
+        music_task_timeout=_float_env(env, "MUSIC_TASK_TIMEOUT_SECONDS", 14400.0),
         music_request_timeout=_float_env(env, "MUSIC_REQUEST_TIMEOUT_SECONDS", 120.0),
         music_workflow=workflow_dir / "music" / "t2m_api.json",
     )

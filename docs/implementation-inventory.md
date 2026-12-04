@@ -134,4 +134,4 @@ Studio 验收记录和原 Native API 都写明实际输出是 **608×352**，约
 | Provider | `comfyui_minimax_music3` |
 | 运行时可替换字段 | `37:13` 的 caption、lyrics、max_duration，`37:38` 的 seed，`35` 的 filename_prefix |
 
-已验证示例里的 `max_duration` 是 60。节点范围是 0.04 到 360.0，seed 最大为 18446744073709551615。15 秒真实样本见 [104 Music3 验收](reports/104-music3-acceptance-2026-12-01.md)。360 秒没有真实生成记录。图片和视频工作流文件没有改。
+已验证示例里的 `max_duration` 是 60。节点范围是 0.04 到 360.0，seed 最大为 18446744073709551615。15 秒真实样本见 [104 Music3 验收](reports/104-music3-acceptance-2026-12-01.md)。360 秒没有真实生成记录。clip 与 180–300 秒完整歌曲的现行契约见 [Music3 时长 API 契约](reports/music3-duration-api-contract-v1.md)。这次没有改图片、视频或音乐工作流文件。

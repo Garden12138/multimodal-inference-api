@@ -14,6 +14,9 @@ MUSIC_MAX_AUDIO_FRAMES = 9000
 MUSIC_MIN_DURATION = 0.04
 MUSIC_DEFAULT_DURATION = 120.0
 MUSIC_MAX_DURATION = MUSIC_MAX_AUDIO_FRAMES / MUSIC_FPS
+CLIP_DURATION_SECONDS = (15, 30, 60)
+FULL_SONG_MIN_SECONDS = 180
+FULL_SONG_MAX_SECONDS = 300
 SEED_MIN = 0
 SEED_MAX = 0xFFFFFFFFFFFFFFFF
 
@@ -79,6 +82,33 @@ def normalize_duration(value) -> float:
     if below or above:
         raise ValueError("max_duration 必须是 0.04 到 360 之间的有限数值")
     return number
+
+
+def resolve_requested_duration(mode, target) -> float:
+    """Map a duration mode and integer target onto ComfyUI max_duration. Do not clamp full songs to 300."""
+    if not isinstance(mode, str) or mode not in {"clip", "full_song"}:
+        raise ValueError("duration_mode 只能是 clip 或 full_song")
+    if isinstance(target, bool) or not isinstance(target, int):
+        raise ValueError("target_duration_seconds 必须是整数秒")
+    if mode == "clip" and target not in CLIP_DURATION_SECONDS:
+        raise ValueError("clip 的 target_duration_seconds 只能是 15、30 或 60")
+    if mode == "full_song" and not FULL_SONG_MIN_SECONDS <= target <= FULL_SONG_MAX_SECONDS:
+        raise ValueError("full_song 的 target_duration_seconds 必须是 180 到 300 之间的整数秒")
+    return float(target)
+
+
+def classify_legacy_duration(max_duration: float) -> tuple[str | None, int | None]:
+    """Label an old max_duration only when it is exactly a clip or an integer full-song second."""
+    number = float(max_duration)
+    for seconds in CLIP_DURATION_SECONDS:
+        if math.isclose(number, float(seconds), rel_tol=0.0, abs_tol=1e-9):
+            return "clip", seconds
+    whole = round(number)
+    if FULL_SONG_MIN_SECONDS <= whole <= FULL_SONG_MAX_SECONDS and math.isclose(
+        number, float(whole), rel_tol=0.0, abs_tol=1e-9
+    ):
+        return "full_song", whole
+    return None, None
 
 
 def normalize_seed(value) -> int:

@@ -73,7 +73,7 @@ PY
 
 ## 音乐
 
-创建只表示入队。`max_duration` 是最大生成时长，范围 0.04 到 360.0，模型可以提前结束。实际长度以 MP3 为准。真实 GPU 生成不在这些示例的执行范围内。
+创建只表示入队。旧客户端可以继续只传 `max_duration`，范围 0.04 到 360.0。新客户端用 `duration_mode` 和 `target_duration_seconds` 指定 clip（15、30、60）或完整歌曲（180 到 300 的整数秒）。模型可以提前结束。实际长度看查询结果里的 `actual_duration_seconds`，不要用目标时长代替。字段规则见 [Music3 时长 API 契约](../reports/music3-duration-api-contract-v1.md)。真实 GPU 生成不在这些示例的执行范围内。
 
 ```bash
 curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
@@ -92,6 +92,15 @@ URL="$(python3 -c 'import json; print(json.load(open("/tmp/music-status.json"))[
 curl -sS -L "$BASE$URL" -o /tmp/music.mp3
 ```
 
-`needs_review` 时不要用同一输入自动再创建一次。任务默认最多等待 `MUSIC_TASK_TIMEOUT_SECONDS`，示例值是 5400 秒。
+完整歌曲示例。不要同时传一个不一致的 `max_duration`。
+
+```bash
+curl -sS -D - -o /tmp/music-task.json -X POST "$BASE/v1/music/generations" \
+  -H "Authorization: Bearer $INFERENCE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"model":"MiniMax-Music3","caption":"A cinematic orchestral soundtrack with emotional piano and strings","lyrics":"","duration_mode":"full_song","target_duration_seconds":240,"seed":123456}'
+```
+
+`needs_review` 时不要用同一输入自动再创建一次。任务默认最多等待 `MUSIC_TASK_TIMEOUT_SECONDS`，未设置时是 14400 秒。单次查询请求不要堵这么久；循环查询，直到状态变成 `succeeded`、`failed` 或 `needs_review`。
 
 图生和首末帧的请求体见 [Agent 接入](agent-integration.md)。不要使用远程图片 URL。

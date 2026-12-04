@@ -184,7 +184,7 @@ content = [
 
 ## 音乐
 
-`model` 必须是 `MiniMax-Music3`。`caption` 不能为空。`lyrics` 可以省略，省略后是空字符串。`max_duration` 必填，是 0.04 到 360.0 之间的有限数值，整数和小数都可以。它表示最大生成时长，模型可以提前结束；成片长度要看下载后的 MP3。ComfyUI 节点默认 120 秒，但请求里不能省略这个字段。`seed` 可以省略；省略时服务生成整数并在响应里返回。传入时必须是 0 到 18446744073709551615 的 JSON 整数，不要用浮点数。JavaScript 超过 `9007199254740991` 会丢精度。不要传 `cfg_scale`、采样器或输出格式，这些由已验证工作流固定。
+`model` 必须是 `MiniMax-Music3`。`caption` 不能为空。`lyrics` 可以省略，省略后是空字符串。时长有两条兼容路径：只传 `max_duration`（0.04 到 360.0 的有限数值），或同时传 `duration_mode` 与 `target_duration_seconds`。clip 只能是 15、30、60；完整歌曲是 180 到 300 的 JSON 整数秒。两条路径的数值冲突时返回 422。目标时长会写入 ComfyUI 的 `max_duration`，模型可以提前结束。成片长度看查询结果的 `actual_duration_seconds`，读不到时是 null，不能回填目标值。完整规则见 [Music3 时长 API 契约](../reports/music3-duration-api-contract-v1.md)。`seed` 可以省略；省略时服务生成整数并在响应里返回。传入时必须是 0 到 18446744073709551615 的 JSON 整数，不要用浮点数。JavaScript 超过 `9007199254740991` 会丢精度。不要传 `cfg_scale`、采样器或输出格式，这些由已验证工作流固定。
 
 创建返回 HTTP 202 和 `status=queued`。之后轮询，不要把 202 当成 MP3 已经生成。
 
@@ -217,7 +217,7 @@ response.raise_for_status()
 print(response.status_code, response.json())
 ```
 
-音乐默认任务超时是 5400 秒。超时后状态是 `failed`，`error.code` 是 `PROVIDER_TIMEOUT`，服务不会重新提交。`needs_review` 表示不能确认 ComfyUI 是否已经接受任务，同样不要自动再创建一次。历史耗时出现过约 366 秒和 24 分 45 秒，不是承诺的完成时间。
+音乐默认任务超时是 14400 秒，只影响音乐。图片仍是 1800 秒，视频仍是 3600 秒。超时后状态是 `failed`，`error.code` 是 `PROVIDER_TIMEOUT`，服务不会重新提交。`needs_review` 表示不能确认 ComfyUI 是否已经接受任务，同样不要自动再创建一次。历史耗时出现过约 366 秒和 24 分 45 秒，不是承诺的完成时间。14400 秒也不是完整歌曲的完成承诺。
 
 104 上的 Music3 ComfyUI 计划指向 Andy `192.168.10.35:8191`。本次本地开发没有改 104 的环境，也没有做真实 GPU 生成。
 
@@ -252,7 +252,7 @@ def wait_video(task_id, timeout=3600):
         time.sleep(5)
     raise TimeoutError(task_id)
 
-def wait_music(task_id, timeout=5400):
+def wait_music(task_id, timeout=14400):
     deadline = time.time() + timeout
     while time.time() < deadline:
         body = requests.get(base + "/v1/music/generations/" + task_id, headers=headers, timeout=30).json()

@@ -126,8 +126,8 @@ PASS。`max_duration` 没有删除或改名，范围仍是 0.04 到 360.0。
 
 服务下载 MP3 后用 `inference/assets/mp3_duration.py` 读帧头。仓库里没有现成的 ffprobe 封装，也没有音频第三方库，所以没有加新依赖，也没有调用外部进程。这样本地测试和没有安装 ffmpeg 的环境结果一致。
 
-- 有 `Xing` 或 `Info` 总帧数时，用声明帧数 × 每帧样本数 / 采样率。
-- 否则累加已经完整读到的帧。
+- 有 `Xing` 或 `Info` 总帧数时，先核对该声明和实际扫描到的完整帧数。一致才用声明帧数 × 每帧样本数 / 采样率；不一致则返回 null，不用声明值冒充时长。
+- 没有 `Xing` 或 `Info` 时，累加已经完整读到的帧。
 - 测试用 MPEG1 Layer III、128 kbps、32000 Hz 的 10 帧，期望 `10 * 1152 / 32000` 秒。请求目标是 240 时，返回的实际时长等于这个短测试音频，不等于 240。
 - 现有 `mp3_bytes()` 只有 ID3 和一个不完整帧。任务仍是 `succeeded`，下载字节与输入一致，`actual_duration_seconds` 为 null，并写下 `duration unreadable` 日志。
 - 把读取函数打成抛出 `RuntimeError` 时，任务仍成功，文件仍可下载。

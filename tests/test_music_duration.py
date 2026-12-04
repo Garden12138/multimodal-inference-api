@@ -17,15 +17,27 @@ from tests.helpers import API_KEY, ScriptedComfy, build_stack, mp3_bytes, png_by
 LYRICS = "DURATION_LYRICS_MUST_NOT_APPEAR_IN_LOGS"
 
 
-def _cbr_frame(xing_frames: int | None = None) -> bytes:
+def _cbr_frame(xing_frames: int | None = None, *, tag: bytes = b"Xing") -> bytes:
     """MPEG1 Layer III, 128 kbps, 32000 Hz, stereo, no padding. Frame is 576 bytes."""
     frame = bytearray(576)
     frame[:4] = bytes((0xFF, 0xFB, 0x98, 0x00))
     if xing_frames is not None:
-        frame[36:40] = b"Xing"
+        frame[36:40] = tag
         frame[40:44] = (1).to_bytes(4, "big")
         frame[44:48] = xing_frames.to_bytes(4, "big")
     return bytes(frame)
+
+
+def _vbr_frame(bitrate_byte: int, length: int) -> bytes:
+    frame = bytearray(length)
+    frame[:4] = bytes((0xFF, 0xFB, bitrate_byte, 0x00))
+    return bytes(frame)
+
+
+def _id3v2(payload: bytes) -> bytes:
+    size = len(payload)
+    encoded = bytes(((size >> 21) & 0x7F, (size >> 14) & 0x7F, (size >> 7) & 0x7F, size & 0x7F))
+    return b"ID3\x03\x00\x00" + encoded + payload
 
 
 def measured_mp3(frame_count: int = 10, *, xing_frames: int | None = None) -> bytes:
@@ -55,13 +67,33 @@ def _workflow_duration(stack) -> float:
     return workflow["37:13"]["inputs"]["max_duration"]
 
 
-def test_mp3_duration_reads_frames_xing_and_rejects_stubs():
+def test_mp3_duration_uses_complete_frames_and_rejects_inconsistent_xing():
     from inference.assets.mp3_duration import read_mp3_duration_seconds
 
-    ten = measured_mp3(10)
-    assert math.isclose(read_mp3_duration_seconds(ten), 10 * 1152 / 32000, rel_tol=0.0, abs_tol=1e-9)
-    xing = measured_mp3(1, xing_frames=25)
-    assert math.isclose(read_mp3_duration_seconds(xing), 25 * 1152 / 32000, rel_tol=0.0, abs_tol=1e-9)
+    def seconds(frame_count: int) -> float:
+        return frame_count * 1152 / 32000
+
+    cbr = _cbr_frame() * 10
+    assert math.isclose(read_mp3_duration_seconds(cbr), seconds(10), rel_tol=0.0, abs_tol=1e-9)
+    tagged = _id3v2(b"TIT2test-title") + cbr
+    original = bytearray(tagged)
+    assert math.isclose(read_mp3_duration_seconds(original), seconds(10), rel_tol=0.0, abs_tol=1e-9)
+    assert bytes(original) == tagged
+
+    consistent = measured_mp3(10, xing_frames=10)
+    assert math.isclose(read_mp3_duration_seconds(consistent), seconds(10), rel_tol=0.0, abs_tol=1e-9)
+    info = _cbr_frame(4, tag=b"Info") + _cbr_frame() * 3
+    assert math.isclose(read_mp3_duration_seconds(info), seconds(4), rel_tol=0.0, abs_tol=1e-9)
+
+    assert read_mp3_duration_seconds(measured_mp3(1, xing_frames=25)) is None
+    assert read_mp3_duration_seconds(_cbr_frame(25) + _cbr_frame()) is None
+
+    vbr = _vbr_frame(0x98, 576) + _vbr_frame(0xA8, 720) + _vbr_frame(0x98, 576)
+    assert math.isclose(read_mp3_duration_seconds(vbr), seconds(3), rel_tol=0.0, abs_tol=1e-9)
+
+    incomplete = bytes((0xFF, 0xFB, 0x98, 0x00)) + b"\x00" * 32
+    assert read_mp3_duration_seconds(incomplete) is None
+    assert read_mp3_duration_seconds(_id3v2(b"tag") + incomplete) is None
     assert read_mp3_duration_seconds(mp3_bytes()) is None
     assert read_mp3_duration_seconds(b"") is None
     assert read_mp3_duration_seconds(b"ID3\x03\x00\x00\x00\x00\x00\x00not-audio") is None
@@ -269,6 +301,25 @@ def test_unreadable_mp3_duration_does_not_fail_delivery(tmp_path, caplog):
         assert "duration unreadable" in messages
         assert LYRICS not in messages
         assert "signature=" not in messages
+    finally:
+        stack.client.__exit__(None, None, None)
+
+
+def test_inconsistent_xing_duration_does_not_fail_delivery(tmp_path):
+    audio = measured_mp3(1, xing_frames=25)
+    stack = build_stack(tmp_path / "xing-mismatch", music=ScriptedComfy(audio=audio))
+    try:
+        created = _post(stack, _body(duration_mode="full_song", target_duration_seconds=240, seed=13))
+        drain(stack.settings, stack.registry)
+        task_id = created.json()["task_id"]
+        body = stack.client.get(f"/v1/music/generations/{task_id}", headers=stack.headers).json()
+        assert body["status"] == "succeeded"
+        assert body["target_duration_seconds"] == 240
+        assert body["actual_duration_seconds"] is None
+        assert "error" not in body
+        downloaded = stack.client.get(body["assets"][0]["url"])
+        assert downloaded.status_code == 200
+        assert downloaded.content == audio
     finally:
         stack.client.__exit__(None, None, None)
 

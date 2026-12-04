@@ -35,7 +35,9 @@ def read_mp3_duration_seconds(data: bytes | bytearray) -> float | None:
     frames = 0
     samples = 0
     sample_rate = 0
-    declared = None
+    declared_frames = None
+    declared_samples = 0
+    declared_rate = 0
     while offset + 4 <= len(data):
         if data[offset : offset + 3] == b"TAG" and len(data) - offset == 128:
             break
@@ -46,14 +48,21 @@ def read_mp3_duration_seconds(data: bytes | bytearray) -> float | None:
         if frames == 0:
             count = _xing_frames(frame, info)
             if count is not None:
-                declared = count * info.samples / info.sample_rate
+                declared_frames = count
+                declared_samples = info.samples
+                declared_rate = info.sample_rate
         frames += 1
         samples += info.samples
         sample_rate = info.sample_rate
         offset += info.length
     if frames == 0 or sample_rate <= 0:
         return None
-    seconds = declared if declared is not None else samples / sample_rate
+    if declared_frames is not None and declared_frames != frames:
+        return None
+    if declared_frames is not None:
+        seconds = declared_frames * declared_samples / declared_rate
+    else:
+        seconds = samples / sample_rate
     if seconds <= 0:
         return None
     return float(seconds)
@@ -126,7 +135,7 @@ def _xing_frames(frame: bytes | bytearray, info: _Frame) -> int | None:
     offset = 4 + info.crc_bytes + side
     if offset + 12 > len(frame):
         return None
-    if frame[offset : offset + 4] not in {b"Xing", b"Info"}:
+    if bytes(frame[offset : offset + 4]) not in {b"Xing", b"Info"}:
         return None
     flags = int.from_bytes(frame[offset + 4 : offset + 8], "big")
     if flags & 0x01 == 0:
